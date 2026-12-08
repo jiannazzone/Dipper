@@ -755,14 +755,7 @@ int  ui_touch_check(void);
 void ui_touch_position(int *x, int *y);    // landscape LCD pixels (touch calibration)
 void ui_touch_portrait(int *x, int *y);    // portrait LCD pixels, ports on top (dt_gfx screens)
 
-// Input events for the screens, in portrait terms (ui.c turns jog and touch into these)
-enum {
-  UI_EV_STEP = 1,   // jog up / down: dir -1 = up (previous, lower), +1 = down (next, higher); steps grows while held
-  UI_EV_PUSH,       // jog pushed and let go within 0.5 s: choose
-  UI_EV_HOLD,       // jog push held 0.5 s: back
-  UI_EV_TAP         // touch: x, y in portrait pixels; nothing more until the finger lifts
-};
-typedef struct { uint8_t type; int8_t dir; uint8_t steps; int16_t x, y; } ui_event_t;
+// Input events for the screens (UI_EV_*, ui_event_t): see screens.h
 
 extern const char NANOVNA_VERSION[];
 
