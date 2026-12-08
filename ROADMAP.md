@@ -67,6 +67,8 @@ From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):
 
 ## 3. The analyzer
 
+Screens, interaction rules and open questions: [doc/ui-plan.md](doc/ui-plan.md).
+
 - **Main screen:** SWR curve across the band, with the dip marked; SWR,
   frequency, R + jX, 2:1 bandwidth and return loss in large type. Jog moves a
   marker; tap the curve to put it there ([#13](https://github.com/jiannazzone/Dipper/issues/13)).
@@ -86,6 +88,8 @@ From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):
   once. Offer the generator chip choice on the same pass, with "not sure:
   keep the default" ([#20](https://github.com/jiannazzone/Dipper/issues/20)).
 - Powers up sweeping the last band used ([#19](https://github.com/jiannazzone/Dipper/issues/19)).
+- **Tune mode:** one frequency, live ([#28](https://github.com/jiannazzone/Dipper/issues/28)).
+- **Help pages:** a short page per screen from the title bar's ? ([#29](https://github.com/jiannazzone/Dipper/issues/29)).
 
 ## 4. Release
 

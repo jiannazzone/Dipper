@@ -1,0 +1,234 @@
+# Dipper UI and UX plan
+
+How Dipper looks and behaves on the 2.8" NanoVNA-H. This is the plan for
+stages 2 and 3 of [ROADMAP.md](../ROADMAP.md); the issues it feeds are listed
+at the end. Clickable mockups of every screen go with it (linked from the pull request
+that added this file).
+
+## Who it is for
+
+Someone handed a NanoVNA-H at Field Day, or a ham checking an antenna on the
+roof. They want one number, SWR, and to know whether it is good. They may never
+have used a VNA, may be in sunlight or in the dark, and may have one hand on a
+ladder.
+
+## Principles
+
+1. **Power on and you are measuring.** Dipper boots into the main SWR screen,
+   sweeping the last band used. Everything else is one step away from it.
+2. **One answer first.** The biggest thing on the screen is the SWR, with a
+   word that says what it means (GOOD, OK, HIGH, VERY HIGH). Details come
+   after.
+3. **Every screen works with the jog alone and with touch alone.** The
+   resistive touch panel is imprecise and gloves happen; the jog is reliable.
+4. **Big targets.** Rows and keys are at least 44 px tall; the title bar's
+   back and help buttons are 40 x 32 px, with the jog's hold as the
+   alternative.
+5. **Say what the reading is, not what to do to the antenna.** Dipper reports
+   facts (where the dip is, how wide the 2:1 band is) and leaves the fix to the
+   person, who knows what kind of antenna it is (see "Lengthen or shorten",
+   below).
+6. **Colour is never the only cue.** Quality always has a word; Night red
+   uses one colour and still reads.
+
+## The device
+
+- 240 x 320 portrait, ports on top (the H's LCD is mounted the other way from
+  the H4's: [#11](https://github.com/jiannazzone/Dipper/issues/11)).
+- Jog switch: up, down, push. Dipper also uses a held push (0.5 s).
+- Resistive touch; calibrated on first boot ([#20](https://github.com/jiannazzone/Dipper/issues/20)).
+- No backlight control, so themes do the work for sunlight and night.
+- 16 KB RAM: the screen is drawn in strips by `dt_gfx` ([#7](https://github.com/jiannazzone/Dipper/issues/7)), so layouts should
+  be simple rectangles, text and polylines.
+
+## Interaction model
+
+The same rules on every screen, so nothing has to be learned twice.
+
+| Input | Lists, tiles, keypads | Main screen | Tune |
+| --- | --- | --- | --- |
+| Jog up / down | Move the highlight | Move the marker | Change the frequency |
+| Jog push | Choose the highlighted item | Open the menu | Change the step (1, 10, 100 kHz) |
+| Jog hold | Back | Marker back to the dip | Back |
+| Tap | Choose | Tap the chart: marker there | − / STEP / + keys |
+
+- Sub-screens have a title bar: **‹** goes back, **?** opens help for that
+  screen.
+- Soft keys sit along the bottom, at most three, the main action on the right
+  in the accent colour.
+- Settings has a jog direction setting (some people expect up to mean "lower
+  in the list", others "higher frequency").
+
+## Screens
+
+```
+first boot ──> touch calibration ──> generator chip ──┐
+                                                       v
+                 ┌──────────── MAIN SWR SCREEN <──────────── power on
+                 │   BAND        CAL         MENU (jog push)
+                 v     │           │           │
+          band groups  │      calibrate    ┌───┴──────────────────────┐
+          HF VHF UHF   │      OPEN SHORT   │ Band  Calibrate  Tune    │
+          Other Custom │      LOAD, saved  │ All-HF scan  Settings    │
+                 │     │                   │ Help                     │
+                 v     v                   └──────────────────────────┘
+               band tiles / custom range ──> back to MAIN on the new band
+```
+
+### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
+
+- **Status bar:** band name (tap: band picker), its range, calibration state,
+  battery.
+- **Readout:** SWR at the dip, or at the marker once moved, in 48 px; the
+  quality word and its threshold; the frequency.
+- **Details:** R + jX, 2:1 width, return loss.
+- **Dip line:** where the dip is relative to the band: "Dip in band, 40 kHz
+  below centre", "Dip 140 kHz below the band", "Dip is below this sweep".
+- **Chart:** SWR across the sweep (band plus 30 % either side), the band
+  shaded, a dashed 2:1 line, the dip dot and the marker line. Tap to move the
+  marker.
+- **Keys:** BAND, CAL, MENU.
+
+Quality words: GOOD up to 1.5, OK up to 2, HIGH up to 3, VERY HIGH above.
+
+States to design for:
+
+- **No calibration for this band:** status bar shows NO CAL in amber, and the
+  readout still shows (it is roughly right); CAL is one tap.
+- **Calibration interpolated** (the range differs from the calibrated one):
+  CAL ~, and help explains.
+- **Nothing connected:** SWR over 10 across the sweep. Show "Nothing on PORT
+  1?" in place of the details.
+- **Flat response** (dummy load, long lossy coax): low SWR everywhere, no dip.
+  Say so, rather than calling it GOOD.
+- **Dip outside the sweep:** the dip line says so; the 2:1 width reads "over …".
+
+### Band picker ([#14](https://github.com/jiannazzone/Dipper/issues/14)) and custom range ([#15](https://github.com/jiannazzone/Dipper/issues/15))
+
+- Four group tiles (HF, VHF, UHF, Other), then a band tile grid, two columns.
+- Each band tile shows its name, range and "cal" when a calibration is saved
+  for it.
+- Custom range: start and stop in MHz on a keypad, then OK. Limits 0.05 to
+  2700 MHz, stop above start.
+- Picking a band returns to the main screen, sweeping it, with its
+  calibration loaded.
+
+### Calibration wizard ([#16](https://github.com/jiannazzone/Dipper/issues/16))
+
+- Three pills (OPEN, SHORT, LOAD), a drawing of the top edge with PORT 1
+  highlighted and the part going onto it, one instruction, one MEASURE key.
+- **Wrong part:** after each measurement, check the reading looks like the
+  part asked for (open near +1, short near −1, load near 0, allowing for
+  connector delay at higher frequencies). If not: "Reads like an OPEN, not a
+  SHORT. Check the part on PORT 1." with TRY AGAIN and USE IT ANYWAY.
+- **Done:** "20m calibrated", the sweep range and points, "Saved on the SD
+  card". Without a card: saved in flash, last calibration only ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
+
+### Tune ([#28](https://github.com/jiannazzone/Dipper/issues/28))
+
+One frequency, live: frequency with step, big SWR and quality, a meter with a
+tick at the best SWR since Tune opened, R + jX, series L or C, |Z|, return
+loss. For tuners, whips and matching networks. Starts at the band centre.
+
+### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
+
+Sweeps each HF band in turn, one row per band: name, a bar, best SWR and its
+frequency, coloured and worded by quality. Tap a row to open that band.
+
+### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
+
+Theme, reference impedance (50 / 75 Ω), generator chip, jog direction, touch
+calibration, About. A tap or a jog push changes the row; there are no
+sub-pages except touch calibration and About.
+
+### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
+
+Short plain text per screen, from the title bar's **?**. Main screen help
+explains the dip, the marker and the keys.
+
+### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
+
+No saved Dipper config: touch calibration (two corner targets, then a check
+target), skippable with a jog push; then the generator chip, with "Not sure?
+Keep Si5351"; then the main screen. The config is saved straight away.
+
+## Visual system
+
+- **Font:** Atkinson Hyperlegible ([#8](https://github.com/jiannazzone/Dipper/issues/8)). Sizes: 48 px SWR, 22 px Tune
+  frequency, 16 to 17 px headings and row labels, 13 px details, 11 to 12 px
+  notes, 9 px chart labels. Numbers tabular.
+- **Themes** ([#18](https://github.com/jiannazzone/Dipper/issues/18)):
+
+  | Token | Dark (default) | Daylight | Night red |
+  | --- | --- | --- | --- |
+  | Background | `#0B0E12` | `#FFFFFF` | `#000000` |
+  | Text | `#F4F6F8` | `#0D1117` | `#FF7A63` |
+  | Dim text | `#9AA4AF` | `#4B5563` | `#E85A45` |
+  | Accent | `#46C8E8` | `#006E8C` | `#FF7A63` |
+  | GOOD | `#5BE39A` | `#0F7A3E` | text colour |
+  | OK | `#FFC85C` | `#8A5A00` | text colour |
+  | HIGH | `#FF8A7A` | `#B42318` | text colour |
+
+  Text and dim text meet 4.5:1 on their background in every theme. Dipper's
+  cyan accent sets it apart from DipStick's black and yellow.
+- **Layout:** status or title bar on top (24 / 32 px), soft keys at the
+  bottom (44 px), content between; 8 to 10 px margins.
+
+## Lengthen or shorten?
+
+DipStick shows "SHORTEN 0.9%". The arithmetic doesn't need the antenna type:
+a resonant element's frequency goes as 1 / length, so moving the dip from
+f_dip to f_target takes the length times f_dip / f_target. But the advice is
+only right for a full-size resonant element (a plain dipole or quarter-wave
+vertical), trimmed evenly. It is wrong or misleading for loaded verticals and
+mobile whips (coils), trap and fan dipoles, magnetic loops (tuned by the
+capacitor), end-fed half-waves (the transformer moves the dip), beams (the
+driven element interacts), and anything matched by a tuner or network. And the
+SWR dip is not exactly resonance when R is not 50 Ω.
+
+So Dipper states the fact ("Dip 140 kHz below the band") and help explains
+that, for a simple dipole or vertical, a dip below the band usually means the
+antenna is too long. No percentages.
+
+## Not carried over from DipStick-H
+
+Smith and R + jX charts, Cable Check, saved results and compare, star ratings,
+the lengthen / shorten percentage, Buy-me-a-coffee QR codes. Dipper's README
+promises "no Smith charts, no S21, no TDR, no menus nine levels deep"; any of
+these can come back later as a Menu item if people ask.
+
+## Open questions
+
+1. **Band plan region.** The list follows the US (MURS, GMRS, 1.25 m, 60 m
+   channels as a range). Add region choice, or a per-region band table at
+   build time?
+2. **HF calibration granularity.** One calibration per band (most accurate,
+   ten calibrations for HF) or also one wide HF calibration (1.5 to 30 MHz,
+   interpolated)? All-HF scan needs one or the other.
+3. **Push on the main screen.** Push opens the menu, hold returns the marker
+   to the dip. Is push-for-menu discoverable enough, or should the jog panel's
+   behaviour be shown on first use?
+4. **Quality thresholds and words.** GOOD 1.5, OK 2, HIGH 3. Is 1.5 the right
+   line for "good", and should VHF / UHF use the same?
+5. **Battery.** Percentage, voltage, or an icon? The H's battery reading is
+   rough.
+6. **Help depth.** A few lines per screen, or a short manual in the device?
+7. **Generator chip.** Can the firmware detect Si5351 vs MS5351, so first
+   boot doesn't have to ask?
+
+## Issues
+
+| Area | Issue |
+| --- | --- |
+| Drawing engine, fonts, input layer | [#7](https://github.com/jiannazzone/Dipper/issues/7), [#8](https://github.com/jiannazzone/Dipper/issues/8), [#9](https://github.com/jiannazzone/Dipper/issues/9) |
+| Screen orientation, DFU, generator chip | [#11](https://github.com/jiannazzone/Dipper/issues/11) |
+| SD calibration slots | [#10](https://github.com/jiannazzone/Dipper/issues/10) |
+| Main SWR screen | [#13](https://github.com/jiannazzone/Dipper/issues/13) |
+| Band picker, custom range | [#14](https://github.com/jiannazzone/Dipper/issues/14), [#15](https://github.com/jiannazzone/Dipper/issues/15) |
+| Calibration wizard | [#16](https://github.com/jiannazzone/Dipper/issues/16) |
+| All-HF scan | [#17](https://github.com/jiannazzone/Dipper/issues/17) |
+| Settings, themes | [#18](https://github.com/jiannazzone/Dipper/issues/18) |
+| Power up on the last band | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
+| First boot | [#20](https://github.com/jiannazzone/Dipper/issues/20) |
+| Tune mode | [#28](https://github.com/jiannazzone/Dipper/issues/28) |
+| Help pages | [#29](https://github.com/jiannazzone/Dipper/issues/29) |
