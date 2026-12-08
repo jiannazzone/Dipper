@@ -449,6 +449,9 @@ int main(int argc, char **argv) {
   set_band("20m"); sweep_efhw();
   ev(UI_EV_TAP, 0, 0, 200, 300);                      // MENU
   shot("60-menu");
+  sim_vbat_mv = 3250;                                 // the menu's battery, low
+  shot("60a-menu-battery-low");
+  sim_vbat_mv = 3950;
   ev(UI_EV_STEP, 1, 1, 0, 0);
   shot("61-menu-jog-scan");
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // All-HF scan: sweeping 160m

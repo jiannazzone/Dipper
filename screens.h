@@ -34,6 +34,8 @@ void screen_build(void);
 void screen_input(const ui_event_t *e);
 // measured[] holds a finished sweep
 bool screen_sweep_done(void);   // true if the screen on show draws the sweep
+// The screen on show draws the battery but would not redraw for a new reading
+bool screen_battery_changed(void);
 // At start-up: first_boot when there was no saved config (first boot, #20)
 void screen_init(bool first_boot);
 // Touch calibration (ui.c) draws its targets through the screens: target n

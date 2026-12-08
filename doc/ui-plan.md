@@ -206,7 +206,9 @@ frequency, coloured and worded by quality. Each band uses its own calibration
 
 The root: Dipper powers up here, and back from the main screen, All-HF scan
 and Settings comes here. Rows, in this order: Band, All-HF scan, Tune,
-Calibrate, Settings, Help, with Band highlighted at power-up.
+Calibrate, Settings, Help, with Band highlighted at power-up. Its title bar
+has the battery icon where other screens have **?**; the menu redraws when
+the icon would change, as it does not redraw on a sweep.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
 

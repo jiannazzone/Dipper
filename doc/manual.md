@@ -74,7 +74,7 @@ Dipper takes you through three steps, once.
 <img src="screens/menu.png" width="200" align="right" alt="Menu">
 
 Dipper starts here, and the menu is home. Hold the jog on any other screen to
-come back to it.
+come back to it. The battery is at the top right, as on the SWR screen.
 
 - **Band:** pick a band and see its SWR.
 - **All-HF scan:** the best SWR on every HF band, in one list.
