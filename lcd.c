@@ -831,10 +831,6 @@ int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
   return w * size;
 }
 
-void lcd_drawfont(uint8_t ch, int x, int y) {
-  lcd_blitBitmap(x, y, NUM_FONT_GET_WIDTH, NUM_FONT_GET_HEIGHT, NUM_FONT_GET_DATA(ch));
-}
-
 int lcd_drawstring_size(const char *str, int x, int y, uint8_t size) {
   while (*str)
     x += lcd_drawchar_size(*str++, x, y, size);
@@ -851,57 +847,6 @@ void lcd_vector_draw(int x, int y, const vector_data *v) {
     v++;
   }
 }
-
-#if 0
-static const uint16_t colormap[] = {
-  RGBHEX(0x00ff00), RGBHEX(0x0000ff), RGBHEX(0xff0000),
-  RGBHEX(0x00ffff), RGBHEX(0xff00ff), RGBHEX(0xffff00)
-};
-
-void ili9341_test(int mode) {
-  int x, y;
-  int i;
-  switch (mode) {
-    default:
-#if 1
-    lcd_fill(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-    for (y = 0; y < LCD_HEIGHT; y++) {
-      lcd_fill(0, y, LCD_WIDTH, 1, RGB(LCD_HEIGHT-y, y, (y + 120) % 256));
-    }
-    break;
-    case 1:
-      lcd_fill(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-      for (y = 0; y < LCD_HEIGHT; y++) {
-        for (x = 0; x < LCD_WIDTH; x++) {
-          ili9341_pixel(x, y, (y<<8)|x);
-        }
-      }
-      break;
-    case 2:
-      //lcd_send_command(0x55, 0xff00);
-      ili9341_pixel(64, 64, 0xaa55);
-    break;
-#endif
-#if 1
-    case 3:
-      for (i = 0; i < 10; i++)
-        lcd_drawfont(i, i*20, 120);
-    break;
-#endif
-#if 0
-    case 4:
-      draw_grid(10, 8, 29, 29, 15, 0, 0xffff, 0);
-    break;
-#endif
-    case 4:
-      lcd_line(0, 0, 15, 100);
-      lcd_line(0, 0, 100, 100);
-      lcd_line(0, 15, 100, 0);
-      lcd_line(0, 100, 100, 0);
-    break;
-  }
-}
-#endif
 
 #ifdef __USE_SD_CARD__
 //*****************************************************

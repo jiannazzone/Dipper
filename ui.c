@@ -368,7 +368,7 @@ static void ui_draw_placeholder(void) {
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   lcd_clear_screen();
   lcd_drawstring_size("Dipper", 10, 10, 4);
-  lcd_printf(10, 60, "Version %s\n" BOARD_NAME "\n\nS11 analyzer core. Connect over USB.", NANOVNA_VERSION);
+  lcd_printf(10, 60, "Version " DIPPER_VERSION "\nNanoVNA-D %s core\n\nS11 analyzer core. Connect over USB.", NANOVNA_VERSION);
 }
 
 static void ui_process_lever(void) {

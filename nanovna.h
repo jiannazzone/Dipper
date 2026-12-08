@@ -29,11 +29,11 @@
 
 // Enable DMA mode for send data to LCD (Need enable HAL_USE_SPI in halconf.h)
 #define __USE_DISPLAY_DMA__
-// LCD or hardware allow change brightness, add menu item for this
+// LCD or hardware allow change brightness
 //#define __LCD_BRIGHTNESS__
 // Use DAC
 //#define __VNA_ENABLE_DAC__
-// Allow enter to DFU from menu or command
+// Allow enter to DFU from command
 #define __DFU_SOFTWARE_MODE__
 // Add RTC clock support
 #define __USE_RTC__
@@ -89,6 +89,9 @@
 /*
  * main.c
  */
+// Dipper firmware version (the 'version' command keeps reporting the NanoVNA-D
+// core version, which NanoVNA-Saver uses to pick its sweep commands)
+#define DIPPER_VERSION           "0.1.0-dev"
 // Minimum frequency set
 #define FREQUENCY_MIN            600
 // Maximum frequency set
@@ -99,13 +102,6 @@
 #define XTALFREQ                 26000000U
 // Define i2c bus speed, add predefined for 400k, 600k, 900k
 #define STM32_I2C_SPEED          900
-// Define default src impedance for xtal calculations
-#define MEASURE_DEFAULT_R        50.0f
-
-// Add IF select menu in expert settings
-#ifdef USE_VARIABLE_OFFSET
-#define USE_VARIABLE_OFFSET_MENU
-#endif
 
 #if AUDIO_ADC_FREQ_K == 768
 #define FREQUENCY_OFFSET_STEP    16000
@@ -172,24 +168,8 @@
 // Define frequency range (can be unsigned)
 typedef uint32_t freq_t;
 
-// Optional sweep point (in UI menu)
-#if SWEEP_POINTS_MAX >=401
-#define POINTS_SET_COUNT       5
-#define POINTS_SET             {51, 101, 201, 301, SWEEP_POINTS_MAX}
+// Default sweep points
 #define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
-#elif SWEEP_POINTS_MAX >=301
-#define POINTS_SET_COUNT       4
-#define POINTS_SET             {51, 101, 201, SWEEP_POINTS_MAX}
-#define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
-#elif SWEEP_POINTS_MAX >=201
-#define POINTS_SET_COUNT       3
-#define POINTS_SET             {51, 101, SWEEP_POINTS_MAX}
-#define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
-#elif SWEEP_POINTS_MAX >=101
-#define POINTS_SET_COUNT       2
-#define POINTS_SET             {51, SWEEP_POINTS_MAX}
-#define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
-#endif
 
 extern float measured[1][SWEEP_POINTS_MAX][2]; // S11 only
 
@@ -296,7 +276,7 @@ extern const char *info_about[];
 // for AUDIO_SAMPLES_COUNT = 48 and ADC =  48kHz one measure give  48000/48=1000Hz
 // for AUDIO_SAMPLES_COUNT = 48 and ADC =  96kHz one measure give  96000/48=2000Hz
 // for AUDIO_SAMPLES_COUNT = 48 and ADC = 192kHz one measure give 192000/48=4000Hz
-// Define additional measure count for menus
+// Define additional measure count for bandwidth settings
 #if AUDIO_ADC_FREQ/AUDIO_SAMPLES_COUNT == 16000
 #define BANDWIDTH_8000            (  1 - 1)
 #define BANDWIDTH_4000            (  2 - 1)
@@ -386,25 +366,6 @@ extern const uint8_t x6x10_bits[];
 #define FONT_GET_DATA(ch)   (  &x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT])
 #define FONT_GET_WIDTH(ch)  (8-(x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT]&0x7))
 
-#elif _USE_FONT_ == 2
-extern const uint8_t x7x11b_bits[];
-#define FONT_START_CHAR   0x16
-#define FONT_WIDTH           7
-#define FONT_GET_HEIGHT     11
-#define FONT_STR_WIDTH(n)   ((n)*FONT_WIDTH)
-#define FONT_STR_HEIGHT     11
-#define FONT_GET_DATA(ch)   (  &x7x11b_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT])
-#define FONT_GET_WIDTH(ch)  (8-(x7x11b_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT]&7))
-
-#elif _USE_FONT_ == 3
-extern const uint8_t x11x14_bits[];
-#define FONT_START_CHAR   0x16
-#define FONT_WIDTH          11
-#define FONT_GET_HEIGHT     14
-#define FONT_STR_WIDTH(n)   ((n)*FONT_WIDTH)
-#define FONT_STR_HEIGHT     16
-#define FONT_GET_DATA(ch)   (   &x11x14_bits[(ch-FONT_START_CHAR)*2*FONT_GET_HEIGHT  ])
-#define FONT_GET_WIDTH(ch)  (14-(x11x14_bits[(ch-FONT_START_CHAR)*2*FONT_GET_HEIGHT+1]&0x7))
 #endif
 
 #if _USE_SMALL_FONT_ == 0
@@ -427,25 +388,6 @@ extern const uint8_t x6x10_bits[];
 #define sFONT_GET_DATA(ch)   (  &x6x10_bits[(ch-sFONT_START_CHAR)*sFONT_GET_HEIGHT])
 #define sFONT_GET_WIDTH(ch)  (8-(x6x10_bits[(ch-sFONT_START_CHAR)*sFONT_GET_HEIGHT]&0x7))
 
-#elif _USE_SMALL_FONT_ == 2
-extern const uint8_t x7x11b_bits[];
-#define sFONT_START_CHAR   0x16
-#define sFONT_WIDTH           7
-#define sFONT_GET_HEIGHT     11
-#define sFONT_STR_WIDTH(n)   ((n)*sFONT_WIDTH)
-#define sFONT_STR_HEIGHT     11
-#define sFONT_GET_DATA(ch)   (  &x7x11b_bits[(ch-sFONT_START_CHAR)*sFONT_GET_HEIGHT])
-#define sFONT_GET_WIDTH(ch)  (8-(x7x11b_bits[(ch-sFONT_START_CHAR)*sFONT_GET_HEIGHT]&7))
-
-#elif _USE_SMALL_FONT_ == 3
-extern const uint8_t x11x14_bits[];
-#define sFONT_START_CHAR   0x16
-#define sFONT_WIDTH          11
-#define sFONT_GET_HEIGHT     14
-#define sFONT_STR_WIDTH(n)   ((n)*sFONT_WIDTH)
-#define sFONT_STR_HEIGHT     16
-#define sFONT_GET_DATA(ch)   (   &x11x14_bits[(ch-sFONT_START_CHAR)*2*sFONT_GET_HEIGHT  ])
-#define sFONT_GET_WIDTH(ch)  (14-(x11x14_bits[(ch-sFONT_START_CHAR)*2*sFONT_GET_HEIGHT+1]&0x7))
 #endif
 
 #if _USE_FONT_ != _USE_SMALL_FONT_
@@ -455,32 +397,6 @@ extern const uint8_t x11x14_bits[];
 #else
  #define lcd_set_font(type) {}
 #endif
-
-extern const uint8_t numfont16x22[];
-#define NUM_FONT_GET_WIDTH      16
-#define NUM_FONT_GET_HEIGHT     22
-#define NUM_FONT_GET_DATA(ch)   (&numfont16x22[ch*2*NUM_FONT_GET_HEIGHT])
-
-// Glyph names from numfont16x22.c
-enum {
-  KP_0 = 0, KP_1, KP_2, KP_3, KP_4, KP_5, KP_6, KP_7, KP_8, KP_9,
-  KP_PERIOD,
-  KP_MINUS,
-  KP_BS,
-  KP_k, KP_M, KP_G,
-  KP_m, KP_u, KP_n, KP_p,
-  KP_X1, KP_ENTER, KP_PERCENT, // Enter values
-#if 0
-  KP_INF,
-  KP_DB,
-  KP_PLUSMINUS,
-  KP_KEYPAD,
-  KP_SPACE,
-  KP_PLUS,
-#endif
-  // Special uint8_t buttons
-  KP_EMPTY = 255  // Empty button
-};
 
 // Render control chars
 #define R_BGCOLOR  "\x01"  // hex 0x01 set background color
@@ -665,61 +581,11 @@ typedef uint16_t pixel_t;
 enum {
   LCD_BG_COLOR = 0,       // background
   LCD_FG_COLOR,           // foreground (in most cases text on background)
-  LCD_GRID_COLOR,         // grid lines color
-  LCD_MENU_COLOR,         // UI menu color
-  LCD_MENU_TEXT_COLOR,    // UI menu text color
-  LCD_MENU_ACTIVE_COLOR,  // UI selected menu color
-  LCD_TRACE_1_COLOR,      // Trace 1 color
-  LCD_TRACE_2_COLOR,      // Trace 2 color
-  LCD_TRACE_3_COLOR,      // Trace 3 color
-  LCD_TRACE_4_COLOR,      // Trace 4 color
-  LCD_TRACE_5_COLOR,      // Stored trace A color
-  LCD_TRACE_6_COLOR,      // Stored trace B color
-  LCD_NORMAL_BAT_COLOR,   // Normal battery icon color
-  LCD_LOW_BAT_COLOR,      // Low battery icon color
-  LCD_SPEC_INPUT_COLOR,   // Not used, for future
-  LCD_RISE_EDGE_COLOR,    // UI menu button rise edge color
-  LCD_FALLEN_EDGE_COLOR,  // UI menu button fallen edge color
-  LCD_SWEEP_LINE_COLOR,   // Sweep line color
-  LCD_BW_TEXT_COLOR,      // Bandwidth text color
-  LCD_INPUT_TEXT_COLOR,   // Keyboard Input text color
-  LCD_INPUT_BG_COLOR,     // Keyboard Input text background color
-  LCD_MEASURE_COLOR,      // Measure text color
-  LCD_GRID_VALUE_COLOR,   // Not used, for future
-  LCD_INTERP_CAL_COLOR,   // Calibration state on interpolation color
-  LCD_DISABLE_CAL_COLOR,  // Calibration state on disable color
-  LCD_LINK_COLOR,         // UI menu button text for values color
-  LCD_TXT_SHADOW_COLOR,   // Plot area text border color
 };
 
 #define LCD_DEFAULT_PALETTE {\
 [LCD_BG_COLOR         ] = RGB565(  0,  0,  0), \
 [LCD_FG_COLOR         ] = RGB565(255,255,255), \
-[LCD_GRID_COLOR       ] = RGB565(128,128,128), \
-[LCD_MENU_COLOR       ] = RGB565(230,230,230), \
-[LCD_MENU_TEXT_COLOR  ] = RGB565(  0,  0,  0), \
-[LCD_MENU_ACTIVE_COLOR] = RGB565(210,210,210), \
-[LCD_TRACE_1_COLOR    ] = RGB565(255,255,  0), \
-[LCD_TRACE_2_COLOR    ] = RGB565(  0,255,255), \
-[LCD_TRACE_3_COLOR    ] = RGB565(  0,255,  0), \
-[LCD_TRACE_4_COLOR    ] = RGB565(255,  0,255), \
-[LCD_TRACE_5_COLOR    ] = RGB565(255,  0,  0), \
-[LCD_TRACE_6_COLOR    ] = RGB565(  0,  0,255), \
-[LCD_NORMAL_BAT_COLOR ] = RGB565( 31,227,  0), \
-[LCD_LOW_BAT_COLOR    ] = RGB565(255,  0,  0), \
-[LCD_SPEC_INPUT_COLOR ] = RGB565(128,255,128), \
-[LCD_RISE_EDGE_COLOR  ] = RGB565(255,255,255), \
-[LCD_FALLEN_EDGE_COLOR] = RGB565(128,128,128), \
-[LCD_SWEEP_LINE_COLOR ] = RGB565(  0,  0,255), \
-[LCD_BW_TEXT_COLOR    ] = RGB565(196,196,196), \
-[LCD_INPUT_TEXT_COLOR ] = RGB565(  0,  0,  0), \
-[LCD_INPUT_BG_COLOR   ] = RGB565(255,255,255), \
-[LCD_MEASURE_COLOR    ] = RGB565(255,255,255), \
-[LCD_GRID_VALUE_COLOR ] = RGB565( 96, 96, 96), \
-[LCD_INTERP_CAL_COLOR ] = RGB565( 31,227,  0), \
-[LCD_DISABLE_CAL_COLOR] = RGB565(255,  0,  0), \
-[LCD_LINK_COLOR       ] = RGB565(  0,  0,192), \
-[LCD_TXT_SHADOW_COLOR ] = RGB565(  0,  0,  0), \
 }
 
 #define GET_PALETTE_COLOR(idx)  config._lcd_palette[idx]
@@ -772,7 +638,6 @@ int  lcd_printf(int x, int y, const char *fmt, ...);
 int  lcd_printfV(int x, int y, const char *fmt, ...);
 int  lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size);
 int  lcd_drawstring_size(const char *str, int x, int y, uint8_t size);
-void lcd_drawfont(uint8_t ch, int x, int y);
 void lcd_read_memory(int x, int y, int w, int h, uint16_t* out);
 void lcd_line(int x0, int y0, int x1, int y1);
 void lcd_vector_draw(int x, int y, const vector_data *v);

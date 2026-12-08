@@ -117,9 +117,11 @@ float measured[1][SWEEP_POINTS_MAX][2];
 #undef VERSION
 #define VERSION "1.2.52"
 
-// Version text, displayed in Config->Version menu, also send by info command
+// Version text, sent by info command
 const char *info_about[]={
   "Board: " BOARD_NAME,
+  "Dipper " DIPPER_VERSION ": SWR analyzer for the NanoVNA-H",
+  "  https://github.com/jiannazzone/Dipper",
   "2019-2024 Copyright @DiSlord (based on @edy555 source)",
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
@@ -204,7 +206,7 @@ static THD_FUNCTION(Thread1, arg)
     lcd_set_flip(true);
 #endif
 /*
- * UI (menu, touch, buttons) and plot initialize
+ * UI (touch, buttons) initialize
  */
   ui_init();
   while (1) {

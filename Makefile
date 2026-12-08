@@ -123,11 +123,8 @@ CSRC = $(STARTUPSRC) \
        $(STREAMSSRC) \
        FatFs/ff.c \
        FatFs/ffunicode.c \
-       fonts/numfont16x22.c \
        fonts/Font5x7.c \
        fonts/Font6x10.c \
-       fonts/Font7x11b.c \
-       fonts/Font11x14.c \
        usbcfg.c \
        main.c common.c si5351.c tlv320aic3204.c dsp.c ui.c lcd.c data_storage.c hardware.c vna_math.c
 
