@@ -70,13 +70,14 @@ first boot ──> touch calibration ──> generator chip ──┐
                                                        v
 power on ──────────────────────────────────────────> MENU (the root)
                                                        │
-   ┌──────────────┬──────────────┬─────────────────────┼───────────────┐
-   v              v              v                     v               v
-SWR: 20m        Band          All-HF scan        Calibrate All HF   Settings
-(last band)   groups, tiles   rows: a band ─┐    OPEN SHORT LOAD    touch cal,
-   │          / custom range                │                       About
-   v              v                         v
-   └─────> MAIN SWR SCREEN <────────────────┘
+   ┌──────────────┬──────────────┬──────────────┬─────┴─────────┐
+   v              v              v              v               v
+SWR: 20m        Band          All-HF scan     Settings         Help
+(last band)   groups, tiles   (no calibration? ask first:      a page
+   │          / custom range   SCAN ANYWAY / CALIBRATE)        per screen
+   │              │            rows: a band ─┐
+   v              v            CAL ALL HF    │
+   └─────> MAIN SWR SCREEN <─────────────────┘
            BAND (picker, back returns here)
            CAL  (OPEN SHORT LOAD, saved)
            ‹ MENU, or hold: back to the menu
@@ -143,17 +144,27 @@ loss. For tuners, whips and matching networks. Starts at the band centre.
 ### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
 
 Sweeps each HF band in turn, one row per band: name, a bar, best SWR and its
-frequency, coloured and worded by quality. Each band gets its own calibration,
-else All HF's; a band with neither is starred, with a note on how to make the
-All HF one. Tap a row (or jog and push) to open that band; STOP, SCAN AGAIN.
-Afterwards the range swept before comes back.
+frequency, coloured and worded by quality. Each band uses its own calibration,
+else All HF's (Decisions 2).
+
+- **Before the scan,** if some HF band has neither, it says so ("17m, 12m have
+  no calibration", or "9 of 10 HF bands ..." when there are many) and offers
+  [SCAN ANYWAY] [CALIBRATE]. CALIBRATE runs the wizard over All HF (1.5 to 31
+  MHz) and then scans; back from the wizard returns to the question. With All
+  HF calibrated, or every band its own, there is no question.
+- **Rows** of bands scanned without a calibration say **no cal** in words, in
+  place of the bar.
+- **After the scan:** [CAL ALL HF] (the wizard, then a new scan) and [SCAN
+  AGAIN]. Tap a row, or jog and push, to open that band. While it runs: [STOP].
+- Back goes to the menu; the band swept before comes back.
 
 ### Menu
 
-The root: Dipper powers up here, and back from the main screen, All-HF scan,
-Settings and Calibrate All HF comes here. Rows: **SWR: 20m** (back to sweeping
-the band swept last, with its range), Band, All-HF scan, Calibrate All HF,
-Settings, Help; Tune joins it with #28. A band's own calibration
+The root: Dipper powers up here, and back from the main screen, All-HF scan
+and Settings comes here. Rows: **SWR: 20m** (back to sweeping
+the band swept last, with its range), Band, All-HF scan, Settings, Help; Tune
+joins it with #28. The All HF calibration starts from All-HF scan, where it is
+used. A band's own calibration
 starts from CAL on the main screen, so the menu has no plain Calibrate.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
@@ -237,8 +248,8 @@ these can come back later as a Menu item if people ask.
    could join them for Europe.
 2. **Both kinds of HF calibration.** Each band can have its own calibration
    (for tuning), and there is one "All HF" calibration (1.5 to 31 MHz, so it
-   covers 10 m's sweep to 30.2 MHz), started from Menu, Calibrate All HF. Any
-   HF band without its own uses it, shown as CAL ~, and so does All-HF scan.
+   covers 10 m's sweep to 30.2 MHz), started from All-HF scan. Any HF band
+   without its own uses it, shown as CAL ~, and so does the scan.
    Every calibration lives in flash, no card needed: a slot keeps the error
    terms at 51 points as half floats (660 B), 27 slots in 18 KB (#10). For an
    SWR 1.5 load that reads within 0.0003 of the full 101-point calibration.
