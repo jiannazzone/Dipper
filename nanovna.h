@@ -228,6 +228,7 @@ void update_backup_data(void);
 #endif
 
 void set_sweep_points(uint16_t points);
+void select_range(freq_t start, freq_t stop);   // sweep it with its saved calibration (band picker)
 
 
 
@@ -717,6 +718,8 @@ int caldata_save(uint32_t id);
 int caldata_recall(uint32_t id);              // 0 loaded, 1 empty slot
 const properties_t *get_properties(uint32_t id);   // a slot's settings: only the fields before _reserved
 int caldata_last_saved(void);                 // the slot saved last, -1 none
+int caldata_find(freq_t start, freq_t stop, bool exact);  // the slot calibrated over start..stop
+                                              // (exact) or covering it, narrowest first; -1 none
 
 int config_save(void);
 int config_recall(void);

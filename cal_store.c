@@ -176,3 +176,20 @@ int caldata_last_saved(void) {
   }
   return last;
 }
+
+// The slot calibrated over start..stop (exact), or else (not exact) the one
+// with the narrowest calibration range that covers start..stop. -1 none.
+int caldata_find(freq_t start, freq_t stop, bool exact) {
+  int best = -1;
+  freq_t best_span = 0;
+  for (uint32_t i = 0; i < SAVEAREA_MAX; i++) {
+    const cal_rec_t *r = cal_valid(i);
+    if (!r) continue;
+    const properties_t *p = (const properties_t *)r->hdr;
+    freq_t a = p->_cal_frequency0, z = p->_cal_frequency1;
+    if (!(p->_cal_status & CALSTAT_APPLY)) continue;
+    if (exact ? (a != start || z != stop) : (a > start || z < stop)) continue;
+    if (best < 0 || z - a < best_span) { best = i; best_span = z - a; }
+  }
+  return best;
+}

@@ -17,6 +17,7 @@
 #define CAL_TYPE_COUNT     3
 #define PROPERTIES_MAGIC   0x44495050
 #define NO_SAVE_SLOT       ((uint16_t)(-1))
+#define CALSTAT_APPLY      (1 << 5)
 #define FLASH_PAGESIZE     0x800
 #define SAVEAREA_MAX       27
 #define CAL_STORE_POINTS   51
@@ -211,6 +212,19 @@ int main(void) {
   // A save keeps the slot's sweep settings but not _reserved, and recall clears _reserved
   make_cal(50, 101); caldata_save(8); memset(&current_props, 0xAA, sizeof current_props);
   CHECK(caldata_recall(8) == 0 && current_props._reserved[7] == 0);
+
+  // Finding a band's calibration: exact range, else the narrowest that covers it
+  memset(flash, 0xFF, sizeof flash);
+  CHECK(caldata_find(4000000u, 4500000u, true) == -1 && caldata_find(4000000u, 4500000u, false) == -1);
+  make_cal(4, 101); caldata_save(2);                                       // 4.0 to 4.5 MHz
+  make_cal(9, 101); current_props._cal_frequency0 = 1500000u;              // "All HF", 1.5 to 30 MHz
+  current_props._cal_frequency1 = 30000000u; caldata_save(5);
+  make_cal(7, 101); current_props._cal_status = 0x1f; caldata_save(6);     // saved with calibration off
+  CHECK(caldata_find(4000000u, 4500000u, true) == 2);
+  CHECK(caldata_find(4100000u, 4200000u, true) == -1 && caldata_find(4100000u, 4200000u, false) == 2);
+  CHECK(caldata_find(14000000u, 14350000u, false) == 5 && caldata_find(14000000u, 14350000u, true) == -1);
+  CHECK(caldata_find(7000000u, 7500000u, true) == -1 && caldata_find(7100000u, 7200000u, false) == 5);
+  CHECK(caldata_find(1000000u, 31000000u, false) == -1);
 
   printf("largest relative error in a stored term: %.6f\n", worst_rel);
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
