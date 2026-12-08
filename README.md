@@ -39,6 +39,21 @@ generator check, an offer to calibrate every band); off, it keeps them.
 The page's source is [`flasher/`](flasher) (WebUSB DFU, from DipStick-H's);
 CI builds the firmware and publishes both on GitHub Pages.
 
+## Versions
+
+Settings → About shows Dipper's version and the build: the commit it was built
+from, as on the web flasher page (`-dirty` for a build with uncommitted
+changes). Give both when reporting a problem. Over USB, `info` shows the same.
+
+Dipper is numbered MAJOR.MINOR.PATCH, with `-dev` between releases, and
+releases are tagged `vMAJOR.MINOR.PATCH`. The number is `DIPPER_VERSION` in
+`nanovna.h`; the build comes from git at `make` time.
+
+The `version` command answers `1.2.52`, the NanoVNA-D core Dipper is built on,
+not Dipper's own number: NanoVNA-Saver picks its sweep commands from it (it
+needs 0.7.1 or later to sweep with `scan` and a mask), and NanoVNA-App keeps it
+as it is.
+
 ## Credits
 
 Dipper is built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by

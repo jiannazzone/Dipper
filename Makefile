@@ -59,9 +59,15 @@ endif
 # Build global options
 ##############################################################################
 
-ifeq ($(VERSION),)
-  VERSION="$(shell git describe --tags)"
+# The build: the commit it was built from, "-dirty" with uncommitted changes
+# (#23). Written to build/dipper_build.h only when it changes, so a new commit
+# rebuilds the files that show it. Override with make DIPPER_BUILD=...
+ifeq ($(DIPPER_BUILD),)
+  DIPPER_BUILD := $(shell c=$$(git rev-parse --short=7 HEAD 2>/dev/null) && \
+    { git update-index -q --refresh; git diff-index --quiet HEAD -- || c=$$c-dirty; echo $$c; } || echo unknown)
 endif
+DIPPER_BUILD_H = \#define DIPPER_BUILD "$(DIPPER_BUILD)"
+$(shell mkdir -p build; echo '$(DIPPER_BUILD_H)' | cmp -s - build/dipper_build.h || echo '$(DIPPER_BUILD_H)' > build/dipper_build.h)
 
 ##############################################################################
 # Architecture or project specific options
@@ -209,7 +215,7 @@ CPPWARN = -Wall -Wextra -Wundef
 #
 
 # List all user C define here, like -D_DEBUG=1
-UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\"
+UDEFS = -DARM_MATH_CM0
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
@@ -219,7 +225,7 @@ UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 UADEFS =
 
 # List all user directories here
-UINCDIR = gfx
+UINCDIR = gfx build
 
 # List the user directory to look for the libraries here
 ULIBDIR =

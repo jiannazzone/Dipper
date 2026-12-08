@@ -9,6 +9,7 @@
 #else
 #include "nanovna.h"
 #include "si5351.h"
+#include "dipper_build.h"
 #endif
 #include <string.h>
 #include "screens.h"
@@ -1300,7 +1301,8 @@ static void about_build(void) {
   dt_gfx_begin(C_BG);
   title_bar("About");
   dt_text(12, 42, &dt_font_head, C_FG, DT_LEFT, "Dipper " DIPPER_VERSION);
-  int y = text_wrap(12, 66, DT_W - 24, &dt_font_body, C_DIM, 17, "SWR analyzer for the 2.8\" NanoVNA-H.");
+  dt_text(12, 66, &dt_font_small, C_DIM, DT_LEFT, "Build " DIPPER_BUILD);
+  int y = text_wrap(12, 86, DT_W - 24, &dt_font_body, C_DIM, 17, "SWR analyzer for the 2.8\" NanoVNA-H.");
   y = text_wrap(12, y + 10, DT_W - 24, &dt_font_body, C_FG, 17,
                 "Built on NanoVNA-D by DiSlord, based on the original NanoVNA by edy555. "
                 "Screens after DipStick by HamRadioDude (Dude Tested).\n\n"

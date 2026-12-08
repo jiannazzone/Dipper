@@ -95,4 +95,7 @@ Screens, interaction rules and open questions: [doc/ui-plan.md](doc/ui-plan.md).
 
 - Web flasher on GitHub Pages, like DipStick-H's ([#21](https://github.com/jiannazzone/Dipper/issues/21)).
 - Screenshots from the simulator, a short manual ([#22](https://github.com/jiannazzone/Dipper/issues/22)).
-- Decide how Dipper reports its version ([#23](https://github.com/jiannazzone/Dipper/issues/23)).
+- How Dipper reports its version ([#23](https://github.com/jiannazzone/Dipper/issues/23)):
+  `DIPPER_VERSION` and the commit on About and in `info`; `version` keeps
+  NanoVNA-D's 1.2.52 for NanoVNA-Saver; releases tagged `vMAJOR.MINOR.PATCH`
+  (README, Versions).
