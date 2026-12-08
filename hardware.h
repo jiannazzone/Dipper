@@ -174,9 +174,10 @@ void initI2S(void *buffer, uint16_t count);
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800
 // Depend from properties_t size, should be aligned by FLASH_PAGESIZE
-#define SAVE_PROP_CONFIG_SIZE   0x00001800
+// (S11 only calibration fits in 2 pages, NanoVNA-D needed 3)
+#define SAVE_PROP_CONFIG_SIZE   0x00001000
 
-// Save config_t and properties_t flash area (see flash7 from *.ld settings)
+// Save config_t and properties_t flash area (must match flash7 in STM32F072xB.ld)
 #define SAVE_FULL_AREA_SIZE     (SAVE_CONFIG_SIZE + SAVEAREA_MAX * SAVE_PROP_CONFIG_SIZE)
 // Save setting at end of CPU flash area
 // Config at end minus config size

@@ -582,7 +582,6 @@ static void load_default_properties(void) {
   current_props._cal_status       = 0;
   current_props._electrical_delay = 0.0f;
   current_props._mode            = 0;
-  current_props._reserved        = 0;
   current_props._power           = SI5351_CLK_DRIVE_STRENGTH_AUTO;
   current_props._cal_power       = SI5351_CLK_DRIVE_STRENGTH_AUTO;
 //This data not loaded by default
@@ -1032,6 +1031,20 @@ VNA_SHELL_FUNCTION(cmd_tcxo)
     return;
   }
   si5351_set_tcxo(my_atoui(argv[0]));
+}
+
+VNA_SHELL_FUNCTION(cmd_generator)
+{
+  // Generator chip band table (was a menu setting in NanoVNA-D)
+  static const char cmd_gen_list[] = "si5351|ms5351|swc5351";
+  int idx;
+  if (argc == 1 && (idx = get_str_index(argv[0], cmd_gen_list)) >= 0) {
+    config._band_mode = idx;
+    si5351_set_band_mode(idx);
+    return;
+  }
+  shell_printf("usage: generator {%s}" VNA_SHELL_NEWLINE_STR \
+               "current: %u" VNA_SHELL_NEWLINE_STR, cmd_gen_list, config._band_mode);
 }
 
 static void
@@ -1968,6 +1981,7 @@ static const VNAShellCommand commands[] =
     {"edelay"      , cmd_edelay      , 0},
     {"vbat"        , cmd_vbat        , 0},
     {"tcxo"        , cmd_tcxo        , 0},
+    {"generator"   , cmd_generator   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
     {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef __USE_SMOOTH__
     {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},

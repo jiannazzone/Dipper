@@ -556,14 +556,11 @@ typedef struct config {
   uint16_t _dac_value;
   uint16_t _vbat_offset;
   uint16_t _bandwidth;
-  uint8_t  _reserved0;
+  uint8_t  _band_mode;           // generator chip: 0 Si5351, 1 MS5351, 2 SWC5351
   uint8_t  _brightness;
   uint16_t _lcd_palette[MAX_PALETTE];
-  uint32_t _reserved3;
   uint32_t _xtal_freq;
-  uint32_t _reserved2;
-  uint8_t  _band_mode;
-  uint8_t  _reserved[3];
+  uint32_t _reserved[4];
   uint32_t checksum;
 } config_t;
 
@@ -580,10 +577,8 @@ typedef struct properties {
   uint8_t  _cal_power;           // 0 ... 3 Power used in calibration
   uint16_t _cal_sweep_points;    // points used in calibration
   uint16_t _cal_status;          // calibration data collected flags
-  uint8_t  _reserved;
-  uint8_t  _reserved2;
   float    _electrical_delay;    // S11 delay (port extension) in seconds
-  uint32_t _reserved1[7];
+  uint32_t _reserved[8];
   float    _cal_data[CAL_TYPE_COUNT][SWEEP_POINTS_MAX][2]; // Put at the end for faster access to others data from struct
   uint32_t checksum;
 } properties_t;
@@ -806,8 +801,9 @@ void testLog(void);        // debug log
 /*
  * flash.c
  */
-#define CONFIG_MAGIC      0x434f4e56 // Config magic value (allow reset on new config version)
-#define PROPERTIES_MAGIC  0x434f4e54 // Properties magic value (allow reset on new properties version)
+// Dipper layouts differ from NanoVNA-D's: new magic values reset settings saved by other firmware
+#define CONFIG_MAGIC      0x44495043 // "DIPC" Config magic value (allow reset on new config version)
+#define PROPERTIES_MAGIC  0x44495050 // "DIPP" Properties magic value (allow reset on new properties version)
 
 #define NO_SAVE_SLOT      ((uint16_t)(-1))
 extern uint16_t lastsaveid;

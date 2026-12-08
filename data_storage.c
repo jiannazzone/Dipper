@@ -23,6 +23,9 @@
 #include "nanovna.h"
 #include <string.h>
 
+_Static_assert(sizeof(config_t)     <= SAVE_CONFIG_SIZE,      "config_t does not fit in SAVE_CONFIG_SIZE");
+_Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "properties_t does not fit in SAVE_PROP_CONFIG_SIZE");
+
 uint16_t lastsaveid = 0;
 #if SAVEAREA_MAX >= 8
 #error "Increase checksum_ok type for save more cache slots"
