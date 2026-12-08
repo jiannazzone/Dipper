@@ -94,14 +94,21 @@ from there to the menu.
 
 - **Status bar:** band name (tap: band picker), its range, calibration state,
   battery icon (four bars, see Decisions).
-- **Readout:** SWR at the dip, or at the marker once moved, in 48 px; the
-  quality word and its threshold; the frequency.
+- **Readout:** "SWR @ the frequency", with DIP or MARKER at the right; SWR at
+  the dip, or at the marker once moved, in 48 px; the quality word and its
+  threshold.
 - **Details:** R + jX, 2:1 width, return loss.
 - **Dip line:** where the dip is relative to the band: "Dip in band, 40 kHz
   below centre", "Dip 140 kHz below the band", "Dip is below this sweep".
-- **Chart:** SWR across the sweep (band plus 30 % either side), the band
-  shaded, a dashed 2:1 line, the dip dot and the marker line. Tap to move the
-  marker.
+- **Chart:** SWR across the sweep (band plus 30 % either side), 1 to 3 (3+
+  along the top: the low SWRs matter), labelled at the left; the band shaded,
+  a dashed 2:1 line, dotted 1.5 and 2.5 lines, the dip dot and the marker
+  line. Ticks and dotted lines at round frequencies (1, 2 or 5 x 10^n Hz
+  apart), labelled where they fit. Tap to move the marker.
+- **Compact** (Settings, SWR screen): no details and no dip line; the chart
+  takes their room (158 px tall, not 92). A dip out of the band or the sweep
+  goes in the chart's top corner on its side ("‹ Dip 71 kHz below band"), or
+  the bottom one if the curve runs through the top.
 - **Keys:** BAND, CAL, ‹ MENU (back up to the menu, as is a held jog). A jog
   push puts the marker back on the dip.
 
@@ -212,8 +219,8 @@ the icon would change, as it does not redraw on a sweep.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
 
-Theme, reference impedance (50 / 75 Ω), generator chip, jog direction, touch
-calibration, About. A tap or a jog push changes the row; there are no
+Theme, reference impedance (50 / 75 Ω), SWR screen (Full / Compact), generator
+chip, jog direction, touch calibration, About. A tap or a jog push changes the row; there are no
 sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))

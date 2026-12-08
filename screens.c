@@ -37,6 +37,7 @@ static const theme_t themes[3] = {
 static const char *const theme_name[3] = {"Dark", "Daylight", "Night red"};
 #define UI_THEME()  (config._ui_flags & 3)
 #define UI_Z0_75()  (config._ui_flags & 4)
+#define UI_COMPACT() (config._ui_flags & 8)  // SWR screen: the readout and the chart only, no details
 static const theme_t *th = &themes[0];    // the theme in use, set by screen_build()
 
 #define C_BG        (th->bg)
@@ -66,10 +67,14 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 //*******************************************************************************
 // Layout, in portrait pixels
 #define STATUS_H   24
-#define CHART_X     8
-#define CHART_Y   186                    // plot area; the frequency labels go below it
-#define CHART_W   224
-#define CHART_H    72
+#define CHART_X    26                    // the SWR labels go left of it
+#define CHART_W   206
+#define CHART_B   258                    // plot area's bottom; the frequency labels go below it
+#define CHART_Y_FULL    166              // its top under the details
+#define CHART_Y_COMPACT 100              // its top in Compact, right under the readout
+#define CHART_Y   chart_top
+#define CHART_H   (CHART_B - chart_top)
+#define SWR_TOP   3.0f                   // the chart's top: anything over it runs along the top
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
@@ -94,6 +99,7 @@ static int  text_wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, int
 static bool have_sweep;                  // measured[] holds a finished sweep
 static int  dip;                         // lowest SWR point of the last frame
 static int  marker = -1;                 // marker point, -1: follow the dip
+static int  chart_top = CHART_Y_FULL;    // the SWR chart's top, by the layout in Settings
 
 // S11 at point i for the reference impedance in Settings: as measured for
 // 50 ohm; for 75, G' = ((50 - 75) + (50 + 75) G) / ((50 + 75) + (50 - 75) G)
@@ -118,9 +124,9 @@ static float swr_at(int i) {
 }
 
 static int chart_x(int i, int n) { return CHART_X + i * (CHART_W - 1) / (n - 1); }
-static int chart_y(float swr) {          // SWR 1 at the bottom, 4 and over at the top
-  if (swr > 4.0f) swr = 4.0f;
-  return CHART_Y + 1 + (int)((1.0f - (swr - 1.0f) / 3.0f) * (CHART_H - 3) + 0.5f);
+static int chart_y(float swr) {          // SWR 1 at the bottom, SWR_TOP and over at the top
+  if (swr > SWR_TOP) swr = SWR_TOP;
+  return CHART_Y + 1 + (int)((1.0f - (swr - 1.0f) / (SWR_TOP - 1.0f)) * (CHART_H - 3) + 0.5f);
 }
 static int chart_x_freq(uint32_t f, uint32_t f0, uint32_t f1) {
   if (f <= f0) return CHART_X;
@@ -169,6 +175,48 @@ static void draw_battery(int x, int y) {         // x, y: top left of a 22 x 11 
     dt_rect(x + 2 + i * 4, y + 2, 3, 7, low ? C_HIGH : C_FG);
 }
 
+// The chart's frequency axis: a tick and a dotted line at round frequencies
+// (1, 2 or 5 x 10^k Hz apart, 18 px at least), labelled every 1st, 2nd or 5th
+// tick, whichever is the closest the labels fit; MHz at the right
+static void chart_freq_axis(uint32_t f0, uint32_t f1) {
+  int ly = CHART_B + 4;
+  int unit_l = CHART_X + CHART_W - dt_text_width(&dt_font_tiny, "MHz");
+  dt_text(CHART_X + CHART_W, ly, &dt_font_tiny, C_DIM, DT_RIGHT, "MHz");
+  if (f1 <= f0) return;
+  static const uint8_t m125[3] = {1, 2, 5};
+  uint64_t span = f1 - f0, step = 0;
+  for (uint64_t p = 1000; !step && p <= 1000000000ull; p *= 10)
+    for (int k = 0; k < 3 && !step; k++)
+      if (p * m125[k] * CHART_W >= 18 * span) step = p * m125[k];
+  if (!step) return;
+  uint64_t first = (f0 + step - 1) / step * step;
+  int px = (int)(step * CHART_W / span);             // ticks this far apart
+  int every = 5;                                      // label every 1st, 2nd or 5th tick
+  char s[16];
+  for (int k = 0; k < 3; k++) {
+    int widest = 0;
+    for (uint64_t f = first; f <= f1; f += step) {
+      fmt_mhz_short(s, sizeof s, (uint32_t)f);
+      int w = dt_text_width(&dt_font_tiny, s);
+      if (w > widest) widest = w;
+    }
+    if (px * m125[k] >= widest + 8) { every = m125[k]; break; }
+  }
+  int last_r = -100;
+  for (uint64_t f = first; f <= f1; f += step) {
+    int x = chart_x_freq((uint32_t)f, f0, f1);
+    dt_vdash(x, CHART_Y, CHART_H, 1, 1, 3, C_GRID);
+    dt_vline(x, CHART_B, 3, 1, C_DIM);
+    if ((f / step) % every) continue;
+    fmt_mhz_short(s, sizeof s, (uint32_t)f);
+    int w = dt_text_width(&dt_font_tiny, s), l = x - w / 2;
+    if (l < 0) l = 0;
+    if (l < last_r + 6 || l + w > unit_l - 6) continue;
+    dt_text(l, ly, &dt_font_tiny, C_DIM, DT_LEFT, dt_strdup(s));
+    last_r = l + w;
+  }
+}
+
 static void main_build(void) {
   char s[48];
   int n = sweep_points;
@@ -210,15 +258,20 @@ static void main_build(void) {
   bool open = lo_swr > 10.0f;                         // nothing on PORT 1
   bool flat = hi_swr <= 2.0f && hi_swr - lo_swr < 0.1f;   // a load, or lossy coax: no dip
 
-  // Readout: SWR at the dip or the marker, its quality, the frequency
-  dt_text(10, 27, &dt_font_small, C_DIM, DT_LEFT, marker < 0 ? (UI_Z0_75() ? "SWR AT DIP, 75 " DT_S_OHM : "SWR AT DIP")
-                                                             : (UI_Z0_75() ? "SWR AT MARKER, 75 " DT_S_OHM : "SWR AT MARKER"));
+  // Readout: "SWR @ the frequency", dip or marker; the SWR there, its quality
+  const char *at = marker < 0 ? (UI_Z0_75() ? "DIP, 75 " DT_S_OHM : "DIP") : (UI_Z0_75() ? "MARKER, 75 " DT_S_OHM : "MARKER");
   if (!have_sweep) {
+    dt_text(10, 26, &dt_font_head, C_FG, DT_LEFT, "SWR");
     dt_text(10, 56, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
   } else {
+    fmt_mhz(a, sizeof a, getFrequency(mk));
+    plot_printf(s, sizeof s, "SWR @ %s", a);
+    dt_text(10, 26, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+    if (10 + dt_text_width(&dt_font_head, s) + 8 + dt_text_width(&dt_font_small, at) <= DT_W - 10)
+      dt_text(DT_W - 10, 30, &dt_font_small, C_DIM, DT_RIGHT, at);
     float swr = swr_at(mk);
-    if (swr > 10.0f) dt_text(8, 36, &dt_font_huge, C_FG, DT_LEFT, ">10");
-    else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 36, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
+    if (swr > 10.0f) dt_text(8, 40, &dt_font_huge, C_FG, DT_LEFT, ">10");
+    else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 40, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
     const char *word, *note;
     dt_color_t qc;
     if (flat && marker < 0) { word = "FLAT"; note = "no dip in the sweep"; qc = C_DIM; }
@@ -226,20 +279,20 @@ static void main_build(void) {
     else if (swr <= 2.0f) { word = "OK"; note = "under 2:1"; qc = C_OK; }
     else if (swr <= 3.0f) { word = "HIGH"; note = "over 2:1"; qc = C_HIGH; }
     else { word = "VERY HIGH"; note = "over 3:1"; qc = C_HIGH; }
-    dt_text(DT_W - 10, 48, &dt_font_head, qc, DT_RIGHT, word);
-    dt_text(DT_W - 10, 69, &dt_font_small, C_DIM, DT_RIGHT, note);
-    fmt_mhz(a, sizeof a, getFrequency(mk));
-    plot_printf(s, sizeof s, "at %s", a);
-    dt_text(10, 94, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+    dt_text(DT_W - 10, 52, &dt_font_head, qc, DT_RIGHT, word);
+    dt_text(DT_W - 10, 73, &dt_font_small, C_DIM, DT_RIGHT, note);
   }
+
+  chart_top = UI_COMPACT() ? CHART_Y_COMPACT : CHART_Y_FULL;
+  bool details = !UI_COMPACT();
 
   // Details: R + jX, 2:1 width, return loss; or what an open means
   if (have_sweep && open) {
-    dt_text(10, 120, &dt_font_head, C_OK, DT_LEFT, "Nothing on PORT 1?");
-    dt_text(10, 142, &dt_font_small, C_DIM, DT_LEFT, "SWR is over 10 across the sweep");
-  } else if (have_sweep) {
+    dt_text(10, 98, &dt_font_head, C_OK, DT_LEFT, "Nothing on PORT 1?");
+    dt_text(10, 120, &dt_font_small, C_DIM, DT_LEFT, "SWR is over 10 across the sweep");
+  } else if (have_sweep && details) {
     static const char *const label[3] = {"R + jX", "2:1 width", "Return loss"};
-    for (int r = 0; r < 3; r++) dt_text(10, 116 + r * 16, &dt_font_body, C_DIM, DT_LEFT, label[r]);
+    for (int r = 0; r < 3; r++) dt_text(10, 94 + r * 16, &dt_font_body, C_DIM, DT_LEFT, label[r]);
     // R + jX at the marker: Z = Z0 (1 + G) / (1 - G)
     float gr = measured[0][mk][0], gi = measured[0][mk][1];
     float den = (1.0f - gr) * (1.0f - gr) + gi * gi;
@@ -248,7 +301,7 @@ static void main_build(void) {
     if (R > 9999.0f || R < -9999.0f || X > 9999.0f || X < -9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM);
     else plot_printf(s, sizeof s, R >= 1000.0f || X >= 1000.0f || X <= -1000.0f ? "%.0f %s j%.0f " DT_S_OHM : "%.1f %s j%.1f " DT_S_OHM,
                      R, X < 0 ? DT_S_MINUS : "+", X < 0 ? -X : X);
-    dt_text(DT_W - 10, 116, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 10, 94, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
 
     // 2:1 width around the dip; "over" when it runs off the sweep
     if (lo_swr > 2.0f) plot_printf(s, sizeof s, "none under 2:1");
@@ -259,29 +312,38 @@ static void main_build(void) {
       fmt_delta(a, sizeof a, getFrequency(r) - getFrequency(l));
       plot_printf(s, sizeof s, "%s%s", l == 0 || r == n - 1 ? "over " : "", a);
     }
-    dt_text(DT_W - 10, 132, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 10, 110, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
 
     float g2 = gamma2(mk);                       // return loss = -10 log10 |G|^2
     if (g2 < 1e-6f) plot_printf(s, sizeof s, "over 60 dB");
     else plot_printf(s, sizeof s, "%.1f dB", -vna_log10f_x_10(g2));
-    dt_text(DT_W - 10, 148, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 10, 126, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
   }
 
-  // Dip line: where the dip is, relative to the sweep and the band
+  // Dip line: where the dip is, relative to the sweep and the band. Compact
+  // has no line: a dip out of the band or the sweep goes in the chart's top
+  // corner on its side instead (dip_side -1 left, 1 right), where to move it
+  const char *dip_note = NULL;
+  int dip_side = 0;
   if (have_sweep && !open) {
     uint32_t fd = getFrequency(dip);
     if (flat) plot_printf(s, sizeof s, "No dip: flat across the sweep");
-    else if (dip == 0) plot_printf(s, sizeof s, "Dip is below this sweep");
-    else if (dip == n - 1) plot_printf(s, sizeof s, "Dip is above this sweep");
+    else if (dip == 0) { plot_printf(s, sizeof s, "Dip is below %s sweep", details ? "this" : "the"); dip_side = -1; }
+    else if (dip == n - 1) { plot_printf(s, sizeof s, "Dip is above %s sweep", details ? "this" : "the"); dip_side = 1; }
     else if (!band) { fmt_mhz(a, sizeof a, fd); plot_printf(s, sizeof s, "Dip at %s", a); }
-    else if (fd < band->lo) { fmt_delta(a, sizeof a, band->lo - fd); plot_printf(s, sizeof s, "Dip %s below the band", a); }
-    else if (fd > band->hi) { fmt_delta(a, sizeof a, fd - band->hi); plot_printf(s, sizeof s, "Dip %s above the band", a); }
+    else if (fd < band->lo) { fmt_delta(a, sizeof a, band->lo - fd); plot_printf(s, sizeof s, details ? "Dip %s below the band" : "Dip %s below band", a); dip_side = -1; }
+    else if (fd > band->hi) { fmt_delta(a, sizeof a, fd - band->hi); plot_printf(s, sizeof s, details ? "Dip %s above the band" : "Dip %s above band", a); dip_side = 1; }
     else {
       uint32_t c = band->lo + (band->hi - band->lo) / 2;
       fmt_delta(a, sizeof a, fd < c ? c - fd : fd - c);
       plot_printf(s, sizeof s, "Dip in band, %s %s centre", a, fd < c ? "below" : "above");
     }
-    dt_text(10, 166, &dt_font_small, C_ACCENT, DT_LEFT, dt_strdup(s));
+    if (details) dt_text(10, 144, &dt_font_small, C_ACCENT, DT_LEFT, dt_strdup(s));
+    else if (dip_side) {
+      char t[48];
+      plot_printf(t, sizeof t, dip_side < 0 ? DT_S_LSAQUO " %s" : "%s " DT_S_RSAQUO, s);
+      dip_note = dt_strdup(t);
+    }
   }
 
   // Chart: the band shaded, a dashed 2:1 line, the SWR, the dip dot, the marker
@@ -289,25 +351,41 @@ static void main_build(void) {
     int bx = chart_x_freq(band->lo, f0, f1);
     dt_rect(bx, CHART_Y, chart_x_freq(band->hi, f0, f1) - bx, CHART_H, C_BAND);
   }
-  int y2 = chart_y(2.0f);
-  dt_hdash(CHART_X, y2, CHART_W, 1, 3, 3, C_GRID);
-  dt_text(CHART_X + 2, y2 - 12, &dt_font_tiny, C_DIM, DT_LEFT, "2:1");
-  dt_hline(CHART_X, CHART_Y + CHART_H, CHART_W, 1, C_GRID);
+  // SWR lines and their labels left of the chart: 2 dashed, the others dotted
+  static const float grid_swr[4] = {1.5f, 2.0f, 2.5f, SWR_TOP};
+  static const char *const grid_label[4] = {"1.5", "2", "2.5", "3+"};
+  for (int k = 0; k < 4; k++) {
+    int gy = chart_y(grid_swr[k]);
+    dt_hdash(CHART_X, gy, CHART_W, 1, k == 1 ? 3 : 1, 3, C_GRID);
+    dt_text(CHART_X - 4, gy - 5, &dt_font_tiny, k == 1 ? C_FG : C_DIM, DT_RIGHT, grid_label[k]);
+  }
+  dt_text(CHART_X - 4, CHART_B - 9, &dt_font_tiny, C_DIM, DT_RIGHT, "1");
+  dt_hline(CHART_X, CHART_B, CHART_W, 1, C_GRID);
+  chart_freq_axis(f0, f1);
   int16_t *xy = have_sweep ? dt_points(n) : NULL;
   if (xy) {
     for (int i = 0; i < n; i++) {
       xy[2 * i]     = chart_x(i, n);
       xy[2 * i + 1] = chart_y(swr_at(i));
     }
+    if (dip_note) {                              // a top or bottom corner the curve keeps out of
+      int w = dt_text_width(&dt_font_small, dip_note) + 4;
+      int nx = dip_side < 0 ? CHART_X + 2 : CHART_X + CHART_W - 2 - w;
+      int ny = CHART_Y + 2, by = CHART_B - 17;
+      bool top_hit = false, bottom_hit = false;
+      for (int i = 0; i < n; i++)
+        if (xy[2 * i] >= nx - 2 && xy[2 * i] <= nx + w + 2) {
+          if (xy[2 * i + 1] <= ny + 17) top_hit = true;
+          if (xy[2 * i + 1] >= by - 2) bottom_hit = true;
+        }
+      if (top_hit && !bottom_hit) ny = by;
+      dt_rect(nx, ny, w, 15, C_BG);              // under the curve, on a patch of background
+      dt_text(nx + 2, ny, &dt_font_small, C_ACCENT, DT_LEFT, dip_note);
+    }
     if (marker >= 0) dt_vline(xy[2 * mk], CHART_Y, CHART_H, 1, C_FG);
     dt_polyline(xy, n, 2, C_ACCENT);
     if (!open && !flat) dt_circle(xy[2 * dip] * 16, xy[2 * dip + 1] * 16, 3 * 16, 3, C_FG);
   }
-  fmt_mhz_short(a, sizeof a, f0);
-  dt_text(CHART_X, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_LEFT, dt_strdup(a));
-  dt_text(CHART_X + CHART_W / 2, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_CENTER, "MHz");
-  fmt_mhz_short(a, sizeof a, f1);
-  dt_text(CHART_X + CHART_W, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_RIGHT, dt_strdup(a));
 
   // Keys
   static const char *const key[3] = {"BAND", "CAL", DT_S_LSAQUO " MENU"};   // MENU: up to the menu
@@ -1224,12 +1302,12 @@ static void scan_prompt_input(const ui_event_t *e) {
 // Settings (#18): a tap or a jog push changes the row, saved straight away.
 // Touch calibration and About are the only pages under it.
 //*******************************************************************************
-#define SET_ROW_H 48
-#define SET_ROWS   6
-static const char *const set_label[SET_ROWS] = {"Theme", "Impedance", "Generator chip", "Jog direction",
+#define SET_ROWS   7
+#define SET_ROW_H ((DT_H - TITLE_H) / SET_ROWS)   // 41 px for seven, as Help
+static const char *const set_label[SET_ROWS] = {"Theme", "Impedance", "SWR screen", "Generator chip", "Jog direction",
                                                 "Touch calibration", "About"};
 static const char *const set_note[SET_ROWS]  = {"for the light you are in", "reference for SWR and return loss",
-                                                "the chip on this board", "which way lists and the marker move",
+                                                "Compact: a taller chart, no details", "the chip on this board", "which way lists and the marker move",
                                                 "two targets, then back here", "version and credits"};
 static const char *const gen_name[3] = {"Si5351", "MS5351", "SWC5351"};
 
@@ -1237,8 +1315,9 @@ static const char *set_value(int r) {
   switch (r) {
     case 0: return theme_name[UI_THEME() < 3 ? UI_THEME() : 0];
     case 1: return UI_Z0_75() ? "75 " DT_S_OHM : "50 " DT_S_OHM;
-    case 2: return gen_name[config._band_mode < 3 ? config._band_mode : 0];
-    case 3: return VNA_MODE(VNA_MODE_JOG_REVERSE) ? "Up: next" : "Up: previous";
+    case 2: return UI_COMPACT() ? "Compact" : "Full";
+    case 3: return gen_name[config._band_mode < 3 ? config._band_mode : 0];
+    case 4: return VNA_MODE(VNA_MODE_JOG_REVERSE) ? "Up: next" : "Up: previous";
     default: return DT_S_RSAQUO;
   }
 }
@@ -1260,10 +1339,11 @@ static void settings_change(int r) {
   switch (r) {
     case 0: config._ui_flags = (config._ui_flags & ~3) | ((UI_THEME() + 1) % 3); break;
     case 1: config._ui_flags ^= 4; break;
-    case 2: open_chip(SCR_SETTINGS); return;          // the chip page, with its check
-    case 3: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
-    case 4: ui_touch_cal_exec(); break;                // its own screens, landscape, then back here
-    case 5: go(SCR_ABOUT, 0); return;
+    case 2: config._ui_flags ^= 8; break;
+    case 3: open_chip(SCR_SETTINGS); return;          // the chip page, with its check
+    case 4: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
+    case 5: ui_touch_cal_exec(); break;                // its own screens, landscape, then back here
+    case 6: go(SCR_ABOUT, 0); return;
   }
   config_save();
   request_to_redraw(REDRAW_CLRSCR);
@@ -1324,7 +1404,7 @@ static void about_build(void) {
 
 static void about_input(const ui_event_t *e) {
   if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && title_back_hit(e)))
-    go(SCR_SETTINGS, 5);
+    go(SCR_SETTINGS, 6);
 }
 
 //*******************************************************************************
@@ -1441,7 +1521,7 @@ static void chip_choose(int r) {
   si5351_set_band_mode(r);
   config_save();
   if (chip_from == SCR_WELCOME) go(SCR_FIRST_CAL, 1);   // first boot: then the offer to calibrate
-  else go(SCR_SETTINGS, 2);
+  else go(SCR_SETTINGS, 3);
 }
 
 // The check: each setting's reference level; the right one has no dropouts
@@ -1475,9 +1555,9 @@ static void chip_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, 4); break;
     case UI_EV_PUSH: if (focus == CHIP_CHECK) chip_check(); else chip_choose(focus); return;
-    case UI_EV_HOLD: if (chip_from != SCR_WELCOME) go(SCR_SETTINGS, 2); return;
+    case UI_EV_HOLD: if (chip_from != SCR_WELCOME) go(SCR_SETTINGS, 3); return;
     case UI_EV_TAP:
-      if (chip_from != SCR_WELCOME && title_back_hit(e)) { go(SCR_SETTINGS, 2); return; }
+      if (chip_from != SCR_WELCOME && title_back_hit(e)) { go(SCR_SETTINGS, 3); return; }
       if (e->y >= KEYS_Y) { chip_check(); return; }
       if (e->y >= CHIP_Y && e->y < CHIP_Y + 3 * CHIP_ROW_H) chip_choose((e->y - CHIP_Y) / CHIP_ROW_H);
       return;
@@ -1768,6 +1848,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "GOOD to 1.5 " DT_S_MIDDOT " OK to 2 " DT_S_MIDDOT " HIGH to 3\n\n"
   "Jog or tap the chart: move the marker\n\n"
   "Push: marker back to the dip\n\n"
+  "Settings, SWR screen, Compact: a taller chart\n\n"
   "BAND: another band " DT_S_MIDDOT " CAL: calibrate it\n\n"
   "Hold or MENU: the menu",
   // HELP_MENU
@@ -1801,6 +1882,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "CAL HF BANDS: every HF band in one pass",
   // HELP_SETTINGS
   "Tap or push a row to change or open it. Saved at once.\n\n"
+  "SWR screen: Compact drops the details for a taller chart.\n\n"
   "Generator chip: CHECK FOR ME finds it.\n\n"
   "Touch calibration: push to skip.",
 };

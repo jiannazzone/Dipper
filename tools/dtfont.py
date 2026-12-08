@@ -50,7 +50,7 @@ FONTS = [
     ('dt_font_bold',  700, 13, ASCII + SYMBOLS,                'title bar, soft keys, badges'),
     ('dt_font_body',  400, 13, ASCII + SYMBOLS,                'details, help text'),
     ('dt_font_small', 400, 11, ASCII + SYMBOLS,                'notes, status bar'),
-    ('dt_font_tiny',  400,  9, ' .:-' + DIGITS + 'GHMkz',      'chart labels'),
+    ('dt_font_tiny',  400,  9, ' .:-+' + DIGITS + 'GHMkz',      'chart labels'),
 ]
 DEFAULT_FONT = 'dt_font_body'   # drawn when a text primitive names a font not in the table
 

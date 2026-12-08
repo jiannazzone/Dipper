@@ -80,8 +80,8 @@ come back to it. The battery is at the top right, as on the SWR screen.
 - **All-HF scan:** the best SWR on every HF band, in one list.
 - **Tune:** one frequency, measured live.
 - **Calibrate:** every band, a group of bands, or one band.
-- **Settings:** theme, impedance, generator chip, jog direction, touch
-  calibration, About.
+- **Settings:** theme, impedance, SWR screen, generator chip, jog direction,
+  touch calibration, About.
 - **Help:** every help page.
 
 <br clear="right">
@@ -103,10 +103,11 @@ GMRS/FRS and LoRa. **cal** on a tile means that band has its own calibration.
 <img src="screens/swr-20m.png" width="200" alt="SWR screen">
 <img src="screens/swr-marker.png" width="200" alt="Marker moved">
 <img src="screens/swr-no-cal.png" width="200" alt="No calibration">
+<img src="screens/swr-compact.png" width="200" alt="Compact SWR screen">
 </p>
 
-- **The big number** is the SWR at the dip, the point of best match. Under it
-  is the dip's frequency.
+- **The big number** is the SWR at the dip, the point of best match. Above it
+  is the dip's frequency (SWR @ 14.119 MHz), with DIP or MARKER at the right.
 - **The word** grades it: GOOD up to 1.5, OK up to 2, HIGH up to 3, then VERY HIGH.
 - **R + jX** is the impedance at that point. **2:1 width** is how much of the
   band around the dip is under 2:1 ("over" when it runs past the edge of the
@@ -115,10 +116,15 @@ GMRS/FRS and LoRa. **cal** on a tile means that band has its own calibration.
 - **The line under them** says where the dip is: in the band, how far from its
   centre, or below or above it. If it's below the band, the antenna is too long.
   If it's above, it's too short.
-- **The chart** is SWR across the band. The shaded part is the band itself,
-  and the dashed line is 2:1.
+- **The chart** is SWR across the band, from 1 at the bottom to 3 at the top:
+  anything over 3 runs along the top (3+). The shaded part is the band itself,
+  the dashed line is 2:1, and the dotted lines are 1.5, 2.5 and round
+  frequencies.
 - **The marker.** Jog or tap the chart to move it, and the numbers follow it
-  (SWR AT MARKER). Push to put it back on the dip.
+  (MARKER at the top right). Push to put it back on the dip.
+- **Compact** (Settings → SWR screen) drops R + jX, 2:1 width, return loss and
+  the dip line, for a chart twice as tall. When the dip is out of the band or
+  the sweep, a note in the chart's corner on its side says by how much.
 - **The top bar** shows the band, its range, and the battery. It also shows
   the calibration:
 
@@ -218,6 +224,8 @@ Tap a row, or push the jog on it, to change or open it. Changes save at once.
   vision).
 - **Impedance:** 50 Ω or 75 Ω, the reference for SWR and return loss. Use 75 Ω
   for 75 Ω coax and antennas.
+- **SWR screen:** Full, or Compact: the SWR screen without the details, for a
+  taller chart.
 - **Generator chip:** the oscillator chip's settings. **CHECK FOR ME** finds
   them, as at first boot.
 - **Jog direction:** which way up moves through lists and the marker.
