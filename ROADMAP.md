@@ -19,6 +19,35 @@ header pins.
 Done when it builds, sweeps over USB, and reports how much flash and RAM is
 free.
 
+**Status: built, not yet tested on hardware.**
+
+|                      | NanoVNA-D 1.2.52 | Stage 1 |
+| -------------------- | ---------------: | ------: |
+| Code area            |            96 KB |  106 KB |
+| Firmware image       |          94056 B | 44524 B |
+| Free code flash      |           4.1 KB | 62.5 KB |
+| Free RAM (`.heap`)   |            224 B |  5300 B |
+| Calibration slots    |        5 x 6 KB |  5 x 4 KB |
+
+`arm-none-eabi-size` reports 93618 / 436 / 16136 before and 44138 / 384 /
+16192 after (text / data / bss); its bss includes ChibiOS's `.heap`, which
+takes whatever RAM is left, so free RAM is the `.heap` size.
+
+Notes for stage 2:
+
+- The shell still answers `version` with 1.2.52 and sends S21 as zeros
+  (`scan` mask bit 2, `data 1`), so NanoVNA-Saver and NanoVNA-App keep their
+  usual sweep commands.
+- Each sweep point still spends port 2's measure time (`__SWEEP_CH1_DWELL__`
+  in `nanovna.h`). NanoVNA-D never swept one channel alone because of
+  glitches around 400-500 MHz. Turning it off halves sweep time; try it on
+  hardware.
+- Settings saved by NanoVNA-D are ignored (new magic values): touch
+  calibration and the generator chip (`generator` command) must be set again.
+- `ui.c` is the input layer (jog, touch, touch calibration, DFU) plus a
+  placeholder screen; the sweep thread sets `REDRAW_*` flags and calls
+  `ui_draw()` after each cycle.
+
 ## 2. Bring over the portrait engine from DipStick-H
 
 From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):

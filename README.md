@@ -8,7 +8,9 @@ hand to someone at Field Day: portrait with the ports on top, big buttons,
 a clear SWR curve, and nothing else to get lost in. No Smith charts, no
 S21, no TDR, no menus nine levels deep.
 
-> **Status: just started.** This is currently stock NanoVNA-D. See
+> **Status: just started.** NanoVNA-D has been cut down to an S11
+> measurement core with a placeholder screen, meant to be driven over USB
+> by NanoVNA-Saver or NanoVNA-App (not yet tested on hardware). See
 > [ROADMAP.md](ROADMAP.md) for the plan.
 
 ## The idea
