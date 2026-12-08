@@ -1,8 +1,8 @@
 /*
  * Dipper's PC simulator: draws the screens (screens.c) through dt_gfx, as on
  * the H, for scripted sweeps and input events, and writes each frame as a
- * 240 x 320 PNG. A frame fails the run if its display list overflows or two
- * texts overlap.
+ * 240 x 320 PNG. A frame fails the run if its display list overflows, its
+ * text would not fit the H's display-list memory, or two texts overlap.
  *
  *   make sim            # writes the PNGs to build/sim
  *
@@ -52,7 +52,10 @@ static void sweep_constant(double re, double im) {
 // Rendering and PNG output
 //------------------------------------------------------------------------------
 static uint8_t frame[DT_LCD_H][DT_LCD_W][3];
+// More than the H's SCREEN_GFX_MEMORY: a primitive is larger with 64-bit
+// pointers. The H's limit on text is checked in shot().
 static uint8_t gfx_mem[8192];
+_Static_assert(SCREEN_TEXT_ROOM > 0 && SCREEN_TEXT_ROOM <= DT_TEXT_POOL, "SCREEN_TEXT_ROOM");
 static uint16_t strip[DT_LCD_W];
 
 static void flush(int y, int h, const uint16_t *buf) {
@@ -117,9 +120,10 @@ static void shot(const char *name) {
   snprintf(path, sizeof path, "%s/%s.png", out_dir, name);
   write_png(path);
   int np, npt, ntx; dt_gfx_usage(&np, &npt, &ntx);
-  printf("%-22s prims %3d/%d  points %3d/%d  text %4d  %s\n", name, np, DT_MAX_PRIMS, npt, DT_MAX_POINTS, ntx,
-         dt_gfx_overflow() ? "OVERFLOW" : "ok");
+  printf("%-22s prims %3d/%d  points %3d/%d  text %4d/%d  %s\n", name, np, DT_MAX_PRIMS, npt, DT_MAX_POINTS,
+         ntx, SCREEN_TEXT_ROOM, dt_gfx_overflow() ? "OVERFLOW" : "ok");
   if (dt_gfx_overflow()) fails++;
+  if (ntx > SCREEN_TEXT_ROOM) { printf("  FAIL text: %d bytes, the H has room for %d\n", ntx, SCREEN_TEXT_ROOM); fails++; }
   if (dt_gfx_text_overlap(why, sizeof why)) { printf("  FAIL text overlap: %s\n", why); fails++; }
   frames++;
 }
@@ -158,9 +162,12 @@ int main(int argc, char **argv) {
   sweep_antenna(7.12e6, 60, 18);                      // 40 m, no calibration
   shot("09-no-cal-40m");
 
+  ev(UI_EV_STEP, 1, 200, 0, 0);                       // marker to the last point (100)
+  shot("10-marker-at-end");
+
   f_start = 411e6; f_stop = 459e6; sim_sweep_points = 51;
-  sweep_antenna(445e6, 50, 12);                       // 70 cm, 51 points
-  shot("10-70cm-51-points");
+  sweep_antenna(445e6, 50, 12);                       // 70 cm, 51 points: the marker
+  shot("11-70cm-51-points");                          // comes back to point 50
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

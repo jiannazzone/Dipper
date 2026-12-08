@@ -385,8 +385,9 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
 // (the rest). FatFs also keeps its buffers there, but only between frames.
 // One row at a time, as on DipStick-H: the display list then costs no RAM.
 #define UI_STRIP_ROWS 1
-_Static_assert((SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t) >= DT_GFX_MIN_MEMORY + 256,
-               "spi_buffer has no room for the display list");
+#define UI_GFX_MEMORY ((SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t))
+_Static_assert(UI_GFX_MEMORY >= DT_GFX_MIN_MEMORY + 256, "spi_buffer has no room for the display list");
+_Static_assert(UI_GFX_MEMORY == SCREEN_GFX_MEMORY, "update SCREEN_GFX_MEMORY in screens.h");
 
 static void ui_flush(int y, int h, const uint16_t *buf) {
   (void)buf;                    // buf is spi_buffer, which lcd_bulk() sends
@@ -478,7 +479,7 @@ void ui_draw(void) {
   if (r & REDRAW_PLOT) screen_sweep_done();
   if (!(r & (REDRAW_CLRSCR | REDRAW_PLOT | REDRAW_FREQUENCY | REDRAW_CAL_STATUS)))
     return;
-  dt_gfx_set_memory(&spi_buffer[UI_STRIP_ROWS * DT_LCD_W], (SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t));
+  dt_gfx_set_memory(&spi_buffer[UI_STRIP_ROWS * DT_LCD_W], UI_GFX_MEMORY);
   screen_build();
   ui_set_portrait();
   dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP_ROWS * DT_LCD_W, ui_flush);

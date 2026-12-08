@@ -1,6 +1,7 @@
 /*
  * The firmware state screens.c reads, for the PC simulator (tools/sim/sim.c).
- * On the H this comes from nanovna.h: keep the values here in step with it.
+ * On the H this comes from nanovna.h. make sim checks (tools/sim/check-env.sh)
+ * that the values marked "// nanovna.h" still match it.
  *
  * GPL v3 or later, same as NanoVNA-D.
  */

@@ -251,6 +251,7 @@ test:
 
 # PC simulator: Dipper's screens drawn through dt_gfx, saved as build/sim/*.png
 sim:
+	@tools/sim/check-env.sh
 	@mkdir -p build/host build/sim
 	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -DDIPPER_SIM -DDT_GFX_PEAKS -Itools/sim -Igfx -I. \
 	  -o build/host/sim tools/sim/sim.c screens.c gfx/dt_gfx.c gfx/dt_fonts.c -lm

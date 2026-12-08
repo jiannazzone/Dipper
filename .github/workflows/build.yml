@@ -59,9 +59,6 @@ jobs:
       - name: Host tests
         run: make test
 
-      - name: Simulator screens
-        run: make sim
-
       - name: Upload firmware
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -72,7 +69,13 @@ jobs:
             build/Dipper-H.elf
           if-no-files-found: error
 
+      - name: Simulator screens
+        id: sim
+        run: make sim
+
+      # Also when make sim fails: the frames show what went wrong
       - name: Upload simulator screens
+        if: ${{ !cancelled() && steps.sim.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Dipper-screens-${{ github.sha }}
