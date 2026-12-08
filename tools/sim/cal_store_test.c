@@ -226,6 +226,15 @@ int main(void) {
   CHECK(caldata_find(7000000u, 7500000u, true) == -1 && caldata_find(7100000u, 7200000u, false) == 5);
   CHECK(caldata_find(1000000u, 31000000u, false) == -1);
 
+  // Where a new calibration goes: its range's slot, else an empty one, else the oldest
+  CHECK(caldata_slot_for(4000000u, 4500000u) == 2);            // 4.0 to 4.5 MHz is in slot 2
+  CHECK(caldata_slot_for(1500000u, 30000000u) == 5);           // All HF, slot 5
+  CHECK(caldata_slot_for(7000000u, 7300000u) == 0);            // new range: the first empty slot
+  for (int i = 0; i < SAVEAREA_MAX; i++) { make_cal(10 + i, 101); caldata_save(i); }
+  make_cal(60, 101); caldata_save(0);                          // slot 0 is now the newest
+  CHECK(caldata_slot_for(7000000u, 7300000u) == 1);            // full: the oldest, slot 1
+  CHECK(caldata_slot_for(1000000u * 12, 1000000u * 12 + 500000u) == 2);   // tag 12 is in slot 2
+
   printf("largest relative error in a stored term: %.6f\n", worst_rel);
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
