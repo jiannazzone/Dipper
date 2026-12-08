@@ -78,6 +78,7 @@ static uint8_t screen = SCR_MENU;        // the screen on show: power up into th
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
 static uint8_t picker_from = SCR_MENU;   // where the band picker goes back to
+static bool picker_tune;                 // the picker chooses the band for Tune
 static uint8_t cal_from = SCR_MAIN;      // where the calibration wizard goes back to
 static void go(uint8_t scr, int f);
 static void open_chip(uint8_t from);
@@ -312,9 +313,18 @@ enum { MENU_SWR, MENU_BAND, MENU_TUNE, MENU_SCAN, MENU_SETTINGS, MENU_HELP, MENU
 static void open_band_picker(uint8_t from) {
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
   picker_from = from;
+  picker_tune = false;
   go(SCR_GROUPS, b ? b->group : BAND_HF);
 }
-static void picker_back(void) { go(picker_from, picker_from == SCR_MENU ? MENU_BAND : 0); }
+// Tune: pick the band first (a real band, never All HF or a custom range)
+static void open_tune_picker(void) {
+  open_band_picker(SCR_MENU);
+  picker_tune = true;
+}
+static void picker_back(void) {
+  go(picker_from, picker_from != SCR_MENU ? 0 : picker_tune ? MENU_TUNE : MENU_BAND);
+}
+static void tune_open_band(const band_t *b);
 
 // Jog: the marker; push: the marker back to the dip; hold (or MENU): up to
 // the menu. Tap the chart: the marker there. BAND or the band name: the band
@@ -408,7 +418,7 @@ static int bands_in(int g, uint8_t *idx) {
 
 static void groups_build(void) {
   dt_gfx_begin(C_BG);
-  title_bar("Band");
+  title_bar(picker_tune ? "Tune: pick a band" : "Band");
   for (int g = 0; g < 4; g++) {
     int x = TILE_GAP + (g % 2) * (TILE_W + TILE_GAP), y = TITLE_H + TILE_GAP + (g / 2) * (GROUP_H + TILE_GAP);
     tile(x, y, TILE_W, GROUP_H, g == focus);
@@ -455,7 +465,7 @@ static void bands_build(void) {
   char s[40], a[16], b[16];
   uint8_t idx[16]; int n = bands_in(group, idx);
   dt_gfx_begin(C_BG);
-  plot_printf(s, sizeof s, "%s bands", group_name[group]);
+  plot_printf(s, sizeof s, picker_tune ? "Tune: %s bands" : "%s bands", group_name[group]);
   title_bar(dt_strdup(s));
   for (int k = 0; k < n; k++) {
     const band_t *bd = &band_table[idx[k]];
@@ -475,6 +485,7 @@ static void bands_build(void) {
 
 static void pick_band(int k) {
   uint8_t idx[16]; bands_in(group, idx);
+  if (picker_tune) { tune_open_band(&band_table[idx[k]]); return; }
   uint32_t a, z; band_sweep(&band_table[idx[k]], &a, &z);
   select_range(a, z);
   have_sweep = false;                              // "Sweeping..." until the new sweep is in
@@ -706,7 +717,6 @@ static void cal_done_input(const ui_event_t *e) {
 //*******************************************************************************
 #define ROW_H 48
 static void open_scan(void);
-static void open_tune(void);
 static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "Tune", "All-HF scan", "Settings", "Help"};
 static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "one frequency, live",
                                                   "best SWR in every HF band",
@@ -740,7 +750,7 @@ static void menu_choose(int r) {
   switch (r) {
     case MENU_SWR:        go(SCR_MAIN, 0); break;
     case MENU_BAND:       open_band_picker(SCR_MENU); break;
-    case MENU_TUNE:       open_tune(); break;
+    case MENU_TUNE:       open_tune_picker(); break;
     case MENU_SCAN:       open_scan(); break;
     case MENU_SETTINGS:   go(SCR_SETTINGS, 0); break;
     case MENU_HELP:       go(SCR_HELP_INDEX, 0); break;
@@ -1256,7 +1266,8 @@ void screen_init(bool first_boot) {
 
 //*******************************************************************************
 // Tune (#28): one frequency, live, for adjusting a tuner, a whip or a matching
-// network. Stays inside the sweep it was opened on, so its calibration holds.
+// network. Menu, Tune picks a band first; Tune starts at the band's dip and
+// stays inside its sweep, so its calibration holds. Back: the picker.
 //*******************************************************************************
 #define TUNE_POINTS 11                   // measured at the one frequency, averaged
 static const uint32_t tune_steps[3] = {1000, 10000, 100000};
@@ -1268,25 +1279,27 @@ static float   tune_gr, tune_gi;         // its S11 (as measured, 50 ohm), avera
 static float   tune_best = 999.0f;       // the lowest SWR since Tune opened, and where
 static freq_t  tune_best_f;
 static const band_t *tune_band;
-static bool    tune_all_hf;              // opened on the All HF range
+static bool    tune_finding;             // sweeping the band once, for its dip
 
-static void open_tune(void) {
-  tune_lo = getFrequency(0); tune_hi = getFrequency(sweep_points - 1);
-  tune_points_was = sweep_points;
-  tune_band = band_of_sweep(tune_lo, tune_hi);
-  tune_all_hf = sweep_is_all_hf();
-  freq_t c = tune_band ? tune_band->lo + (tune_band->hi - tune_band->lo) / 2 : tune_lo + (tune_hi - tune_lo) / 2;
-  tune_f = (c + 500) / 1000 * 1000;                  // whole kHz
-  tune_step = 1; tune_have = false; tune_best = 999.0f;
-  set_cw(tune_f, TUNE_POINTS);
+// Tune on band b: sweep it once (its calibration loaded), then start at its
+// dip, the best match, a few kHz from where the adjusting happens
+static void tune_open_band(const band_t *b) {
+  uint32_t a, z;
+  band_sweep(b, &a, &z);
+  select_range(a, z);
+  tune_band = b; tune_lo = a; tune_hi = z;
+  tune_finding = true; tune_have = false; tune_best = 999.0f; tune_step = 1;
+  have_sweep = false;
   go(SCR_TUNE, 0);
 }
 
-static void tune_close(void) {                      // the band's own sweep back
-  set_cw(tune_lo, tune_points_was);                 // its points first: select_range keeps them
-  select_range(tune_lo, tune_hi);                   // if no calibration slot brings its own
+static void tune_close(void) {                      // the band's own sweep back, and the picker
+  if (!tune_finding) {
+    set_cw(tune_lo, tune_points_was);               // its points first: select_range keeps them
+    select_range(tune_lo, tune_hi);                 // if no calibration slot brings its own
+  }
   have_sweep = false;
-  go(SCR_MENU, MENU_TUNE);
+  go(SCR_BANDS, -1);                                // the band highlighted
 }
 
 static void tune_move(int dir, int steps) {
@@ -1298,10 +1311,22 @@ static void tune_move(int dir, int steps) {
   set_cw(tune_f, TUNE_POINTS);
 }
 
-// A sweep at tune_f is in: average it, keep the best
+// A sweep is in: the band's, for its dip; then each at tune_f, averaged,
+// keeping the best
 static void tune_sweep_done(void) {
-  float re = 0, im = 0;
   int n = sweep_points;
+  if (tune_finding) {
+    int d = 0;
+    for (int i = 1; i < n; i++) if (swr_at(i) < swr_at(d)) d = i;
+    tune_f = (getFrequency(d) + 500) / 1000 * 1000;  // whole kHz
+    if (tune_f < tune_lo) tune_f = tune_lo;
+    if (tune_f > tune_hi) tune_f = tune_hi;
+    tune_points_was = n;
+    tune_finding = false;
+    set_cw(tune_f, TUNE_POINTS);
+    return;
+  }
+  float re = 0, im = 0;
   for (int i = 0; i < n; i++) { re += measured[0][i][0]; im += measured[0][i][1]; }
   tune_gr = re / n; tune_gi = im / n;
   tune_have = true;
@@ -1319,8 +1344,13 @@ static int tune_meter_x(float swr) {                // the meter: 1 at the left,
 static void tune_build(void) {
   char s[48], a[24];
   dt_gfx_begin(C_BG);
-  plot_printf(s, sizeof s, "Tune: %s", tune_band ? tune_band->name : tune_all_hf ? "All HF" : "Custom");
+  plot_printf(s, sizeof s, "Tune: %s", tune_band->name);
   title_bar(dt_strdup(s));
+  if (tune_finding) {
+    dt_text(12, 60, &dt_font_head, C_FG, DT_LEFT, "Finding the dip" DT_S_ELLIPSIS);
+    dt_text(12, 86, &dt_font_small, C_DIM, DT_LEFT, "Tune starts at the best match in the band.");
+    return;
+  }
 
   // Frequency, step, calibration
   fmt_mhz(a, sizeof a, tune_f);
@@ -1392,6 +1422,7 @@ static void tune_build(void) {
 }
 
 static void tune_input(const ui_event_t *e) {
+  if (tune_finding && e->type != UI_EV_HOLD && !(e->type == UI_EV_TAP && title_back_hit(e))) return;
   switch (e->type) {
     case UI_EV_STEP: tune_move(e->dir, e->steps); break;
     case UI_EV_PUSH: tune_step = (tune_step + 1) % 3; break;
@@ -1442,6 +1473,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Hold: stop, keep the old calibration.",
   // HELP_TUNE
   "One frequency, live: for a tuner, a whip or a matching network.\n\n"
+  "Pick a band; Tune starts at its dip.\n\n"
   "Jog or " DT_S_MINUS " / +: change the frequency\n\n"
   "Push or STEP: 1, 10, 100 kHz steps\n\n"
   "The tick on the meter: the best SWR since Tune opened\n\n"

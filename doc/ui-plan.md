@@ -83,8 +83,8 @@ SWR: 20m        Band          All-HF scan     Settings         Help
            ‹ MENU, or hold: back to the menu
 ```
 
-Tune (Menu, Tune; between Band and All-HF scan) has no screens under it: hold
-or ‹ goes back to the menu.
+Tune (Menu, Tune; between Band and All-HF scan) picks a band first, then
+tunes it; hold or ‹ goes back to the picker, and from there to the menu.
 
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
 
@@ -140,18 +140,21 @@ States to design for:
 
 ### Tune ([#28](https://github.com/jiannazzone/Dipper/issues/28))
 
-One frequency, live: for tuners, whips and matching networks. From Menu, Tune;
-it starts at the centre of the band on show (whole kHz) and stays within that
-band's sweep, so its calibration holds (CAL OK / CAL ~ / NO CAL as on the main
-screen). It sweeps the one frequency 11 times over and averages them.
+One frequency, live: for tuners, whips and matching networks. Menu, Tune opens
+the band picker ("Tune: pick a band", the band on show highlighted), so Tune
+always runs on a real band. It sweeps the band once ("Finding the dip...") and
+starts at the dip, the best match, to the nearest kHz: the adjusting happens a
+few kHz either side of it. It stays within the band's sweep, so its
+calibration holds (CAL OK / CAL ~ / NO CAL as on the main screen), and sweeps
+the one frequency 11 times over, averaged.
 
 - **Readout:** the frequency (22 px) and step; SWR (48 px) and its quality
   word; a meter from 1 to 3+ with a tick at the best SWR since Tune opened
   ("best 1.14 at 14.125 MHz"); R + jX, |Z|, series L or C (what the reactance
   looks like), return loss.
 - **Jog:** the frequency, by the step (up is lower, as on the chart). Push:
-  the step, 1, 10, 100 kHz. Hold or ‹: back to the menu, the band's sweep
-  back. Touch: − / STEP / +.
+  the step, 1, 10, 100 kHz. Hold or ‹: back to the picker (the band's sweep
+  back), to tune another band or back out to the menu. Touch: − / STEP / +.
 
 ### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
 
