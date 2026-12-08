@@ -718,9 +718,12 @@ get_sweep_frequency(uint16_t type)
   return 0;
 }
 
+// Calibration slots (cal_store.c), compact, in flash. A recalled calibration
+// has CAL_STORE_POINTS points; sweeps interpolate between them.
 int caldata_save(uint32_t id);
-int caldata_recall(uint32_t id);
-const properties_t *get_properties(uint32_t id);
+int caldata_recall(uint32_t id);              // 0 loaded, 1 empty slot
+const properties_t *get_properties(uint32_t id);   // a slot's settings: only the fields before _reserved
+int caldata_last_saved(void);                 // the slot saved last, -1 none
 
 int config_save(void);
 int config_recall(void);

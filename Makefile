@@ -244,3 +244,12 @@ TAGS: Makefile
 	@etags *.[ch] NANOVNA_STM32_F072/*.[ch] $(shell find ChibiOS/os/hal/ports/STM32/STM32F0xx ChibiOS/os -name \*.\[ch\] -print)
 	@ls -l TAGS
 
+
+# Host tests: built and run on this machine, not the H
+HOSTCC ?= cc
+test:
+	@mkdir -p build/host
+	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_store_test tools/sim/cal_store_test.c -lm
+	build/host/cal_store_test
+
+.PHONY: test

@@ -597,7 +597,7 @@ static void load_default_properties(void) {
 // Backup registers support, allow save data on power off (while vbat power enabled)
 //
 #ifdef __USE_BACKUP__
-#if SWEEP_POINTS_MAX > 511 || SAVEAREA_MAX > 15
+#if SWEEP_POINTS_MAX > 511 || SAVEAREA_MAX > 31
 #error "Check backup data limits!!"
 #endif
 
@@ -606,8 +606,8 @@ typedef union {
   struct {
     uint32_t points     : 9; //  9 !! limit 511 points!!
     uint32_t bw         : 9; // 18 !! limit 511
-    uint32_t id         : 4; // 22 !! 15 save slots
-    uint32_t reserved   : 3; // 25
+    uint32_t id         : 5; // 23 !! 31 save slots, 31: none (NO_SAVE_SLOT)
+    uint32_t reserved   : 2; // 25
     uint32_t brightness : 7; // 32
   };
   uint32_t v;
@@ -629,31 +629,34 @@ void update_backup_data(void) {
 
 static void load_settings(void) {
   load_default_properties();                                     // Load default settings
+  int slot = caldata_last_saved();                               // the calibration saved last
+  bool from_backup = false;
   if (config_recall() == 0 && VNA_MODE(VNA_MODE_BACKUP)) {       // Config loaded ok and need restore backup if enabled
     backup_0 bk = {.v = get_backup_data32(0)};
     if (bk.v != 0) {                                             // if backup data valid
-      if (bk.id < SAVEAREA_MAX && caldata_recall(bk.id) == 0) {  // Slot valid and Load ok
-        sweep_points = bk.points;                                // Restore settings depend from calibration data
-        frequency0 = get_backup_data32(1);
-        frequency1 = get_backup_data32(2);
-        var_freq   = get_backup_data32(3);
-      } else
-        caldata_recall(0);
+      if (bk.id < SAVEAREA_MAX) slot = bk.id;                    // the slot in use at power off
+      from_backup = true;
       // Here need restore settings not depend from cal data
       config._brightness = bk.brightness;
       config._vna_mode   = get_backup_data32(4) | (1<<VNA_MODE_BACKUP); // refresh backup settings
       set_bandwidth(bk.bw);
-    } else
-      caldata_recall(0);   // Try load 0 slot
-  } else
-    caldata_recall(0);   // Try load 0 slot
+    }
+  }
+  if (slot >= 0 && caldata_recall(slot) == 0 && from_backup) {
+    backup_0 bk = {.v = get_backup_data32(0)};
+    sweep_points = bk.points;                                    // Restore settings depend from calibration data
+    frequency0 = get_backup_data32(1);
+    frequency1 = get_backup_data32(2);
+    var_freq   = get_backup_data32(3);
+  }
   update_frequencies();
 }
 #else
 static void load_settings(void) {
   load_default_properties();
   config_recall();
-  load_properties(0);
+  int id = caldata_last_saved();
+  if (id >= 0) load_properties(id);
 }
 #endif
 

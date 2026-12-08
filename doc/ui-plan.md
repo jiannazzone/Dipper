@@ -121,8 +121,8 @@ States to design for:
   part asked for (open near +1, short near −1, load near 0, allowing for
   connector delay at higher frequencies). If not: "Reads like an OPEN, not a
   SHORT. Check the part on PORT 1." with TRY AGAIN and USE IT ANYWAY.
-- **Done:** "20m calibrated", the sweep range and points, "Saved on the SD
-  card". Without a card: saved in flash, last calibration only ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
+- **Done:** "20m calibrated", the sweep range and points, "Saved". Each band
+  has its own slot in flash; no SD card needed ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
 
 ### Tune ([#28](https://github.com/jiannazzone/Dipper/issues/28))
 
@@ -208,11 +208,11 @@ these can come back later as a Menu item if people ask.
    433 / 868 / 915). MURS and GMRS / FRS are US-only and stay in Other; PMR446
    could join them for Europe.
 2. **Both kinds of HF calibration.** Each band can have its own calibration
-   (exact, for tuning), and there is one "All HF" calibration (1.5 to 30 MHz,
-   101 points, one every 285 kHz). All-HF scan uses it, and so does any HF
-   band without its own, shown as CAL ~. There is room: a calibration is a
-   2.5 KB file on the SD card, flash keeps one copy of the last one, only one
-   is in RAM at a time, and stage 1 left about 62 KB of code flash free.
+   (for tuning), and there is one "All HF" calibration (1.5 to 30 MHz). All-HF
+   scan uses it, and so does any HF band without its own, shown as CAL ~.
+   Every calibration lives in flash, no card needed: a slot keeps the error
+   terms at 51 points as half floats (660 B), 27 slots in 18 KB (#10). For an
+   SWR 1.5 load that reads within 0.0003 of the full 101-point calibration.
 3. **Push opens the menu** on the main screen; hold returns the marker to the
    dip.
 4. **One set of thresholds** for every band: GOOD up to 1.5, OK up to 2, HIGH
@@ -244,7 +244,7 @@ these can come back later as a Menu item if people ask.
 | --- | --- |
 | Drawing engine, fonts, input layer | [#7](https://github.com/jiannazzone/Dipper/issues/7), [#8](https://github.com/jiannazzone/Dipper/issues/8), [#9](https://github.com/jiannazzone/Dipper/issues/9) |
 | Screen orientation, DFU, generator chip | [#11](https://github.com/jiannazzone/Dipper/issues/11) |
-| SD calibration slots | [#10](https://github.com/jiannazzone/Dipper/issues/10) |
+| Calibration slots in flash | [#10](https://github.com/jiannazzone/Dipper/issues/10) |
 | Main SWR screen | [#13](https://github.com/jiannazzone/Dipper/issues/13) |
 | Band picker, custom range | [#14](https://github.com/jiannazzone/Dipper/issues/14), [#15](https://github.com/jiannazzone/Dipper/issues/15) |
 | Calibration wizard | [#16](https://github.com/jiannazzone/Dipper/issues/16) |

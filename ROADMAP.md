@@ -58,8 +58,8 @@ From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):
   anti-aliased text, scaled to 240 x 320 ([#7](https://github.com/jiannazzone/Dipper/issues/7)).
 - `dt_fonts.c` and `tools/dtfont.py`: Atkinson Hyperlegible (OFL) ([#8](https://github.com/jiannazzone/Dipper/issues/8)).
 - The jog and touch input layer, including hold-to-repeat ([#9](https://github.com/jiannazzone/Dipper/issues/9)).
-- `dt_cal_sd.c`: calibration slots on the SD card, with an index and the last
-  one saved in flash ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
+- Calibration slots: a compact one per band in flash, no SD card needed
+  (`cal_store.c`, [#10](https://github.com/jiannazzone/Dipper/issues/10)).
 - The H fixes: screen the right way up, the generator chip setting, no DFU
   entry from firmware (it hangs the H; use the jog at power-on) ([#11](https://github.com/jiannazzone/Dipper/issues/11)).
 - The PC simulator (`tools/sim`), so screens can be checked without the device
@@ -77,7 +77,7 @@ Screens, interaction rules and open questions: [doc/ui-plan.md](doc/ui-plan.md).
   LoRa ([#14](https://github.com/jiannazzone/Dipper/issues/14)).
 - **Custom range:** start / stop, for anything not in the list ([#15](https://github.com/jiannazzone/Dipper/issues/15)).
 - **Calibration wizard:** arrow at PORT 1, then OPEN, SHORT, LOAD, with
-  wrong-part detection. Saved per range on the SD card ([#16](https://github.com/jiannazzone/Dipper/issues/16)).
+  wrong-part detection. Saved per band in flash ([#16](https://github.com/jiannazzone/Dipper/issues/16)).
 - **All-HF scan:** best SWR and frequency in each band, for multiband antennas
   ([#17](https://github.com/jiannazzone/Dipper/issues/17)).
 - **Settings:** theme, touch calibration, generator chip, 50 / 75 Ω ([#18](https://github.com/jiannazzone/Dipper/issues/18)).

@@ -169,21 +169,25 @@ void initI2S(void *buffer, uint16_t count);
 
 #define FLASH_PAGESIZE 0x800
 
-#define SAVEAREA_MAX 5
+// Calibration slots in flash, compact (see cal_store.c): one per band in the
+// band picker (24), All-HF, and 2 for custom ranges. A slot keeps the error
+// terms at CAL_STORE_POINTS points as half floats: 660 bytes, 3 to a page.
+#define SAVEAREA_MAX            27
+#define CAL_STORE_POINTS        51
+#define CAL_SLOTS_PER_PAGE      3
+#define SAVE_CAL_SIZE           (((SAVEAREA_MAX + CAL_SLOTS_PER_PAGE - 1) / CAL_SLOTS_PER_PAGE) * FLASH_PAGESIZE)
 
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800
-// Depend from properties_t size, should be aligned by FLASH_PAGESIZE
-// (S11 only calibration fits in 2 pages, NanoVNA-D needed 3)
-#define SAVE_PROP_CONFIG_SIZE   0x00001000
 
-// Save config_t and properties_t flash area (must match flash7 in STM32F072xB.ld)
-#define SAVE_FULL_AREA_SIZE     (SAVE_CONFIG_SIZE + SAVEAREA_MAX * SAVE_PROP_CONFIG_SIZE)
-// Save setting at end of CPU flash area
+// Save area at the end of flash: calibration slots, then config. Must match
+// flash7 in STM32F072xB.ld: 128k - 18k slots - 2k config = 108k of code.
+#define SAVE_FULL_AREA_SIZE     (SAVE_CAL_SIZE + SAVE_CONFIG_SIZE)
 // Config at end minus config size
 #define SAVE_CONFIG_ADDR        (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_CONFIG_SIZE)
-// Properties save area before config
+// Start of the save area: the calibration slots
 #define SAVE_PROP_CONFIG_ADDR   (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_FULL_AREA_SIZE)
+#define CAL_AREA_ADDR           SAVE_PROP_CONFIG_ADDR
 
 // Erase settings on page
 void flash_erase_pages(uint32_t page_address, uint32_t size);
