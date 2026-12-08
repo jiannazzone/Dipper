@@ -306,8 +306,8 @@ static void main_build(void) {
 
 static void open_cal(void);
 
-// The menu's rows (the root: Dipper powers up here)
-enum { MENU_SWR, MENU_BAND, MENU_TUNE, MENU_SCAN, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
+// The menu's rows (the root: Dipper powers up here, on Band)
+enum { MENU_BAND, MENU_SCAN, MENU_TUNE, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
 
 // The band picker, starting on the group of the band on show; back goes to from
 static void open_band_picker(uint8_t from) {
@@ -342,7 +342,7 @@ static void main_input(const ui_event_t *e) {
       marker = -1;
       break;
     case UI_EV_HOLD:
-      go(SCR_MENU, MENU_SWR);
+      go(SCR_MENU, MENU_BAND);
       return;
     case UI_EV_TAP:
       if (e->y >= CHART_Y - 8 && e->y < CHART_Y + CHART_H + 16 && e->x >= CHART_X - 8 && e->x < CHART_X + CHART_W + 8) {
@@ -352,7 +352,7 @@ static void main_input(const ui_event_t *e) {
       }
       if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(SCR_MAIN); return; }
       if (e->y >= KEYS_Y && e->x < 160) { open_cal(); return; }
-      if (e->y >= KEYS_Y) go(SCR_MENU, MENU_SWR);    // MENU: up
+      if (e->y >= KEYS_Y) go(SCR_MENU, MENU_BAND);    // MENU: up
       return;
     default:
       return;
@@ -715,40 +715,28 @@ static void cal_done_input(const ui_event_t *e) {
 //*******************************************************************************
 // Menu: the root, where Dipper powers up (doc/ui-plan.md).
 //*******************************************************************************
-#define ROW_H 48
+#define ROW_H 52
 static void open_scan(void);
-static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "Tune", "All-HF scan", "Settings", "Help"};
-static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "one frequency, live",
-                                                  "best SWR in every HF band",
+static const char *const menu_label[MENU_ROWS] = {"Band", "All-HF scan", "Tune", "Settings", "Help"};
+static const char *const menu_note[MENU_ROWS]  = {"HF, VHF, UHF, Other", "best SWR in every HF band",
+                                                  "one frequency, live",
                                                   "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch",
                                                   "a page for each screen"};
 
 static void menu_build(void) {
-  char s[40], a[16], b[16];
   dt_gfx_begin(C_BG);
   title_bar(NULL);
   for (int r = 0; r < MENU_ROWS; r++) {
     int y = TITLE_H + r * ROW_H;
     if (r == focus) { dt_rect(0, y, DT_W, ROW_H, C_SEL); dt_rect(0, y, 3, ROW_H, C_ACCENT); }
-    if (r == MENU_SWR) {                            // back to the sweep: the band swept last
-      const band_t *bd = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
-      plot_printf(s, sizeof s, "SWR: %s", sweep_is_all_hf() ? "All HF" : bd ? bd->name : "Custom");
-      dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
-      fmt_mhz_short(a, sizeof a, bd ? bd->lo : getFrequency(0));
-      fmt_mhz_short(b, sizeof b, bd ? bd->hi : getFrequency(sweep_points - 1));
-      plot_printf(s, sizeof s, "%s" DT_S_ENDASH "%s MHz", a, b);
-      dt_text(14, y + 28, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
-    } else {
-      dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
-      dt_text(14, y + 28, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
-    }
+    dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
+    dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
     dt_hline(0, y + ROW_H - 1, DT_W, 1, C_PANEL);
   }
 }
 
 static void menu_choose(int r) {
   switch (r) {
-    case MENU_SWR:        go(SCR_MAIN, 0); break;
     case MENU_BAND:       open_band_picker(SCR_MENU); break;
     case MENU_TUNE:       open_tune_picker(); break;
     case MENU_SCAN:       open_scan(); break;
@@ -1166,7 +1154,7 @@ static void chip_choose(int r) {
   config._band_mode = r;
   si5351_set_band_mode(r);
   config_save();
-  if (chip_from == SCR_WELCOME) go(SCR_MENU, MENU_SWR);
+  if (chip_from == SCR_WELCOME) go(SCR_MENU, MENU_BAND);
   else go(SCR_SETTINGS, 2);
 }
 
@@ -1261,7 +1249,7 @@ static void gen_check_input(const ui_event_t *e) {
 
 void screen_init(bool first_boot) {
   if (first_boot) go(SCR_WELCOME, 0);
-  else go(SCR_MENU, MENU_SWR);
+  else go(SCR_MENU, MENU_BAND);
 }
 
 //*******************************************************************************
@@ -1463,10 +1451,9 @@ static const char *const help_text[HELP_TOPICS] = {
   "BAND: another band " DT_S_MIDDOT " CAL: calibrate it\n\n"
   "Hold or MENU: the menu",
   // HELP_MENU
-  "SWR: back to your last band\n\n"
-  "Band: pick another\n\n"
-  "Tune: one frequency, live\n\n"
+  "Band: pick a band and see its SWR\n\n"
   "All-HF scan: best SWR on every HF band\n\n"
+  "Tune: one frequency, live\n\n"
   "Hold the jog anywhere else to go back.",
   // HELP_BAND
   "Pick a group, then a band.\n\n"
