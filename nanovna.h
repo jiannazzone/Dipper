@@ -228,6 +228,7 @@ void update_backup_data(void);
 #endif
 
 void set_sweep_points(uint16_t points);
+void select_range(freq_t start, freq_t stop);   // sweep it with its saved calibration (band picker)
 
 
 

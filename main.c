@@ -112,6 +112,8 @@ static bool sweep(bool break_on_operation, uint16_t ch_mask);
 uint8_t sweep_mode = SWEEP_ENABLE;
 // current sweep point (used for continue sweep if user break)
 static uint16_t p_sweep = 0;
+// The range changed after the last sweep finished: its data is for the old one
+static bool sweep_stale;
 // Sweep measured data (port 1, S11 only)
 float measured[1][SWEEP_POINTS_MAX][2];
 
@@ -212,6 +214,7 @@ static THD_FUNCTION(Thread1, arg)
   ui_init();
   while (1) {
     bool completed = false;
+    sweep_stale = false;
     uint16_t mask = get_sweep_mask();
     if (sweep_mode&(SWEEP_ENABLE|SWEEP_ONCE)) {
       completed = sweep(true, mask);
@@ -229,8 +232,8 @@ static THD_FUNCTION(Thread1, arg)
     sweep_mode|= SWEEP_UI_MODE;
     ui_process();
     sweep_mode&=~SWEEP_UI_MODE;
-    // Process collected data only if scan completed
-    if (completed) {
+    // Process collected data only if scan completed, for the range now set
+    if (completed && !sweep_stale) {
 #ifdef __USE_SMOOTH__
 //    START_PROFILE;
       if (smooth_factor)
@@ -614,14 +617,15 @@ static void load_settings(void) {
   if (config_recall() == 0 && VNA_MODE(VNA_MODE_BACKUP)) {       // Config loaded ok and need restore backup if enabled
     backup_0 bk = {.v = get_backup_data32(0)};
     if (bk.v != 0) {                                             // if backup data valid
-      if (bk.id < SAVEAREA_MAX) slot = bk.id;                    // the slot in use at power off
+      slot = bk.id < SAVEAREA_MAX ? (int)bk.id : -1;             // the slot in use at power off, or none
       from_backup = true;
       // Here need restore settings not depend from cal data
       config._vna_mode   = get_backup_data32(4) | (1<<VNA_MODE_BACKUP); // refresh backup settings
       set_bandwidth(bk.bw);
     }
   }
-  if (slot >= 0 && caldata_recall(slot) == 0 && from_backup) {
+  if (slot >= 0) caldata_recall(slot);
+  if (from_backup) {
     backup_0 bk = {.v = get_backup_data32(0)};
     sweep_points = bk.points;                                    // Restore settings depend from calibration data
     frequency0 = get_backup_data32(1);
@@ -1049,6 +1053,7 @@ update_frequencies(void)
 
   request_to_redraw(REDRAW_BACKUP | REDRAW_CAL_STATUS | REDRAW_FREQUENCY);
   RESET_SWEEP;
+  sweep_stale = true;
 }
 
 void
@@ -1111,6 +1116,24 @@ set_sweep_frequency(uint16_t type, freq_t freq)
       request_to_redraw(REDRAW_BACKUP);
       return;
   }
+  update_frequencies();
+}
+
+// Sweep start..stop with the calibration saved for it: one made over that
+// range, else the narrowest that covers it (interpolated, CAL ~), else none.
+// For the band picker (#14); runs in the sweep thread, between sweeps.
+void select_range(freq_t start, freq_t stop) {
+  int slot = caldata_find(start, stop, true);
+  if (slot < 0) slot = caldata_find(start, stop, false);
+  if (slot >= 0)
+    caldata_recall(slot);                       // its calibration and sweep settings
+  else {
+    lastsaveid = NO_SAVE_SLOT;
+    cal_status &= ~CALSTAT_APPLY;               // another range's calibration would be wrong here
+  }
+  FREQ_STARTSTOP();
+  frequency0 = start;
+  frequency1 = stop;
   update_frequencies();
 }
 
