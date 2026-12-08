@@ -959,8 +959,9 @@ VNA_SHELL_FUNCTION(cmd_scan)
   }
   if (argc >= 3) {
     points = my_atoui(argv[2]);
-    if (points == 0 || points > SWEEP_POINTS_MAX) {
-      shell_printf("sweep points exceeds range " define_to_STR(SWEEP_POINTS_MAX) VNA_SHELL_NEWLINE_STR);
+    // Need at least 2 points: set_frequencies() divides the span by (points - 1)
+    if (points < 2 || points > SWEEP_POINTS_MAX) {
+      shell_printf("sweep points must be 2.." define_to_STR(SWEEP_POINTS_MAX) VNA_SHELL_NEWLINE_STR);
       return;
     }
     sweep_points = points;
