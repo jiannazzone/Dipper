@@ -23,6 +23,9 @@
 #include "nanovna.h"
 #include <string.h>
 
+_Static_assert(sizeof(config_t)     <= SAVE_CONFIG_SIZE,      "config_t does not fit in SAVE_CONFIG_SIZE");
+_Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "properties_t does not fit in SAVE_PROP_CONFIG_SIZE");
+
 uint16_t lastsaveid = 0;
 #if SAVEAREA_MAX >= 8
 #error "Increase checksum_ok type for save more cache slots"
@@ -60,7 +63,7 @@ int config_recall(void) {
 
   if (src->magic != CONFIG_MAGIC || checksum(src, sizeof *src - sizeof src->checksum) != src->checksum)
     return -1;
-  // duplicated saved data onto sram to be able to modify marker/trace
+  // duplicated saved data onto sram to be able to modify it
   memcpy(&config, src, sizeof(config_t));
   return 0;
 }
@@ -107,7 +110,7 @@ int caldata_recall(uint32_t id) {
   }
   // active configuration points to save data on flash memory
   lastsaveid = id;
-  // duplicated saved data onto sram to be able to modify marker/trace
+  // duplicated saved data onto sram to be able to modify it
   memcpy(&current_props, src, sizeof(properties_t));
   return 0;
 }

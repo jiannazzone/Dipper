@@ -40,7 +40,6 @@
 #endif
 
 // Custom display definition
-#if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
  // Set SPI bus speed for LCD
  #define LCD_SPI_SPEED            SPI_BR_DIV2
  // Read speed, need more slow, not define if need use some as Tx speed
@@ -49,14 +48,6 @@
  #define ST7789V_SPI_RX_SPEED     SPI_BR_DIV8
  // Allow enable DMA for read display data (can not stable on full speed, on less speed slower)
  #define __USE_DISPLAY_DMA_RX__
-#elif defined(LCD_DRIVER_ST7796S)
- // Set SPI bus speed for LCD
- #define LCD_SPI_SPEED    SPI_BR_DIV2
- // Read speed, need more slow, not define if need use some as Tx speed
- #define LCD_SPI_RX_SPEED SPI_BR_DIV4
- // Allow enable DMA for read display data
- #define __USE_DISPLAY_DMA_RX__
-#endif
 
 // Disable DMA rx on disabled DMA tx
 #ifndef __USE_DISPLAY_DMA__
@@ -200,7 +191,7 @@ static void spi_init(void) {
 #define LCD_NOP             0x00  // No operation
 #define LCD_SWRESET         0x01  // Software reset
 #define LCD_RDDID           0x04  // Read display ID
-#define LCD_RDNUMED         0x05  // Read Number of the Errors on DSI (only ST7796s)
+#define LCD_RDNUMED         0x05  // Read Number of the Errors on DSI
 #define LCD_RDDST           0x09  // Read display status
 #define LCD_RDDPM           0x0A  // Read Display Power Mode
 #define LCD_RDD_MADCTL      0x0B  // Read Display MADCTL
@@ -346,34 +337,6 @@ enum {
 #define ST7789V_PROMACT     0xFE  // Program action
 
 //******************************************************************************
-// Custom ST7796s level 2 commands
-//******************************************************************************
-#define ST7796S_IFMODE      0xB0  // Interface Mode Control
-#define ST7796S_FRMCTR1     0xB1  // Frame Rate Control (In Normal Mode/Full Colors)
-#define ST7796S_FRMCTR2     0xB2  // Frame Rate Control 2 (In Idle Mode/8 colors)
-#define ST7796S_FRMCTR3     0xB3  // Frame Rate Control3 (In Partial Mode/Full Colors)
-#define ST7796S_DIC         0xB4  // Display Inversion Control
-#define ST7796S_BPC         0xB5  // Blanking Porch Control
-#define ST7796S_DFC         0xB6  // Display Function Control
-#define ST7796S_EM          0xB7  // Entry Mode Set
-#define ST7796S_PWR1        0xC0  // Power Control 1
-#define ST7796S_PWR2        0xC1  // Power Control 2
-#define ST7796S_PWR3        0xC2  // Power Control 3
-#define ST7796S_VCMPCTL     0xC5  // VCOM Control
-#define ST7796S_VCMOFFSET   0xC6  // Vcom Offset Registe
-#define ST7796S_NVMADW      0xD0  // NVM Address/Data Write
-#define ST7796S_NVMBPROG    0xD1  // NVM Byte Program
-#define ST7796S_NVMSR       0xD2  // Status Read
-#define ST7796S_RDID4       0xD3  // Read ID4
-#define ST7796S_PGC         0xE0  // Positive Gamma Control
-#define ST7796S_NGC         0xE1  // Negative Gamma Control
-#define ST7796S_DGC1        0xE2  // Digital Gamma Control 1
-#define ST7796S_DGC2        0xE2  // Digital Gamma Control 2
-#define ST7796S_DOCA        0xE8  // Display Output Ctrl Adjust
-#define ST7796S_CSCON       0xF0  // Command Set Control
-#define ST7796S_SPI         0xFB  // Read Control
-
-//******************************************************************************
 // Low level Display driver functions
 //******************************************************************************
 // Used only in double buffer mode
@@ -406,7 +369,6 @@ static void lcd_send_command(uint8_t cmd, uint16_t len, const uint8_t *data) {
 // Send command to LCD and read 32bit answer
 // LCD_RDDID command, need shift result right by 7 bit
 // 0x00858552 for ST7789V (9.1.3 RDDID (04h): Read Display ID)
-// 0x006BFFFF for ST7796S ?? no id description in datasheet
 // 0x00000000 for ili9341 ?? no id description in datasheet
 uint32_t lcd_send_register(uint8_t cmd, uint8_t len, const uint8_t *data) {
   lcd_bulk_finish();
@@ -427,7 +389,6 @@ uint32_t lcd_send_register(uint8_t cmd, uint8_t len, const uint8_t *data) {
 // Display driver init sequence and hardware depend functions
 //******************************************************************************
 // ILI9341 and ST7789V Lcd init sequence + lcd depend image rotate function
-#if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
 typedef enum {ili9341_type = 0, st7789v} lcd_type_t;
 static lcd_type_t lcd_type = ili9341_type;
 static const uint8_t ili9341_init_seq[] = {               // ILI9341 init sequence
@@ -507,49 +468,7 @@ void lcd_set_rotation(uint8_t r) {
   lcd_send_command(LCD_MADCTL, 1, &lcd_rotation_const[lcd_type * 4 + r]);
 }
 
-#endif
 
-#ifdef LCD_DRIVER_ST7796S
-static const uint8_t ST7796S_init_seq[] = {               // ST7996s init sequence
-  // cmd,           len, data...,
-  LCD_SWRESET,        0,                                  // SW reset
-  LCD_DISPOFF,        0,                                  // display off
-  ST7796S_IFMODE,     1, 0x00,                            // Interface Mode Control
-  ST7796S_FRMCTR1,    1, 0x0A,                            // Frame Rate
-  ST7796S_DIC,        1, 0x02,                            // Display Inversion Control , 2 Dot
-  ST7796S_DFC,        3, 0x02, 0x02, 0x3B,                // RGB/MCU Interface Control
-  ST7796S_EM,         1, 0xC6,                            // EntryMode
-  ST7796S_PWR1,       2, 0x17, 0x15,                      // Power Control 1
-  ST7796S_PWR2,       1, 0x41,                            // Power Control 2
-//ST7796S_VCMPCTL,    3, 0x00, 0x4D, 0x90,
-  ST7796S_VCMPCTL,    3, 0x00, 0x12, 0x80,                // VCOM Control
-  LCD_MADCTL,         1, LCD_MADCTL_MV | LCD_MADCTL_BGR,  // landscape, BGR
-  LCD_COLMOD,         1, 0x55,                            // Interface Pixel Format, 16bpp
-//ST7796S_PGC,       15, 0x00, 0x03, 0x09, 0x08, 0x16, 0x0A, 0x3F, 0x78, 0x4C, 0x09, 0x0A, 0x08, 0x16, 0x1A, 0x0F,  // P-Gamma
-//ST7796S_NGC,       15, 0x00, 0X16, 0X19, 0x03, 0x0F, 0x05, 0x32, 0x45, 0x46, 0x04, 0x0E, 0x0D, 0x35, 0x37, 0x0F,  // N-Gamma
-//0xE9,               1, 0x00,                            // Set Image Func
-  LCD_WRDISBV,        1, 0xFF,                            // Set Brightness to Max
-//0xF7,               4, 0xA9, 0x51, 0x2C, 0x82,          // Adjust Control ??
-//LCD_INVON,          1, 0x01,                            // Inverse colors
-  LCD_SLPOUT,         0,                                  // sleep out
-  LCD_DISPON,         0,                                  // display on
-  0                                                       // sentinel
-};
-
-static const uint8_t *get_lcd_init(void) {
-  return ST7796S_init_seq;
-}
-
-void lcd_set_rotation(uint8_t r) {
-  static const uint8_t ST7796S_rotation_const[]={
-          (LCD_MADCTL_MV | LCD_MADCTL_BGR),
-          (LCD_MADCTL_MY | LCD_MADCTL_BGR),
-          (LCD_MADCTL_MX | LCD_MADCTL_MY | LCD_MADCTL_MV | LCD_MADCTL_BGR),
-          (LCD_MADCTL_MX | LCD_MADCTL_BGR)
-  };
-  lcd_send_command(LCD_MADCTL, 1, &ST7796S_rotation_const[r]);
-}
-#endif
 
 void lcd_init(void) {
   spi_init();
@@ -584,7 +503,6 @@ void lcd_setWindow(int x, int y, int w, int h, uint16_t cmd) {
 //
 // LCD read data functions (Copy screen data to buffer)
 //
-#if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
 // ILI9341 or ST7789 send data in RGB888 format, need parse it
 void lcd_read_memory(int x, int y, int w, int h, uint16_t *out) {
   uint16_t len = w * h;
@@ -618,26 +536,6 @@ void lcd_read_memory(int x, int y, int w, int h, uint16_t *out) {
   SPI_BR_SET(LCD_SPI, LCD_SPI_SPEED);          // restore SPI speed
   LCD_CS_HIGH;                                 // stop read
 }
-#elif defined(LCD_DRIVER_ST7796S)
-// ST7796S send data in RGB565 format, not need parse
-void lcd_read_memory(int x, int y, int w, int h, uint16_t *out) {
-  uint16_t len = w * h;
-  lcd_setWindow(x, y, w, h, LCD_RAMRD);
-  // Set read speed (if need different)
-  if (LCD_SPI_RX_SPEED != LCD_SPI_SPEED) SPI_BR_SET(LCD_SPI, LCD_SPI_RX_SPEED);
-  spi_DropRx();         // Skip data from rx buffer
-  spi_RxByte();         // require 8bit dummy clock
-  // receive pixel data to buffer
-#ifndef __USE_DISPLAY_DMA_RX__
-  spi_RxBuffer((uint8_t *)out, len * 2);
-#else
-  spi_DMARxBuffer((uint8_t *)out, len * 2, true);
-#endif
-  // restore speed if need
-  if (LCD_SPI_RX_SPEED != LCD_SPI_SPEED) SPI_BR_SET(LCD_SPI, LCD_SPI_SPEED);
-  LCD_CS_HIGH;
-}
-#endif
 
 void lcd_set_flip(bool flip) {
   dmaChannelWaitCompletionRxTx();
@@ -662,12 +560,6 @@ static void lcd_bulk_buffer(int x, int y, int w, int h, pixel_t *buffer) {
   spi_TxBuffer((uint8_t *)buffer, w * h * sizeof(pixel_t));
 #endif
 
-#ifdef __REMOTE_DESKTOP__
-  if (sweep_mode & SWEEP_REMOTE) {
-    remote_region_t rd = {{'b','u','l','k','\r','\n'}, x, y, w, h};;
-    send_region(&rd, (uint8_t *)buffer, w * h * sizeof(pixel_t));
-  }
-#endif
 }
 
 // Copy part of spi_buffer to region, no wait completion after if buffer count !=1
@@ -709,12 +601,6 @@ void lcd_fill(int x, int y, int w, int h) {
   } while(--len);
 #endif
 
-#ifdef __REMOTE_DESKTOP__
-  if (sweep_mode & SWEEP_REMOTE) {
-    remote_region_t rd = {{'f','i','l','l','\r','\n'}, x, y, w, h};
-    send_region(&rd, (uint8_t *)&background_color, sizeof(pixel_t));
-  }
-#endif
 }
 
 #if 0
@@ -763,7 +649,7 @@ void lcd_set_colors(uint16_t fg_idx, uint16_t bg_idx) {
 }
 
 void lcd_blitBitmap(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const uint8_t *b) {
-#if 1 // Use this for remote desktop (in this case bulk operation send to remote)
+#if 1 // Render into spi_buffer and send it in one bulk transfer
   pixel_t *buf = spi_buffer;
   uint32_t bits = 0;
   for (uint32_t c = 0; c < height; c++) {
@@ -918,7 +804,7 @@ void lcd_blitBitmapScale(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_
 int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
   const uint8_t *char_buf = FONT_GET_DATA(ch);
   uint16_t w = FONT_GET_WIDTH(ch);
-#if 1 // Use this for remote desctop (in this case bulk operation send to remote)
+#if 1 // Render into spi_buffer and send it in one bulk transfer
   pixel_t *buf = spi_buffer;
   for (uint32_t c = 0; c < FONT_GET_HEIGHT; c++, char_buf++) {
     for (uint32_t i = 0; i < size; i++) {
@@ -945,10 +831,6 @@ int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
   return w * size;
 }
 
-void lcd_drawfont(uint8_t ch, int x, int y) {
-  lcd_blitBitmap(x, y, NUM_FONT_GET_WIDTH, NUM_FONT_GET_HEIGHT, NUM_FONT_GET_DATA(ch));
-}
-
 int lcd_drawstring_size(const char *str, int x, int y, uint8_t size) {
   while (*str)
     x += lcd_drawchar_size(*str++, x, y, size);
@@ -965,57 +847,6 @@ void lcd_vector_draw(int x, int y, const vector_data *v) {
     v++;
   }
 }
-
-#if 0
-static const uint16_t colormap[] = {
-  RGBHEX(0x00ff00), RGBHEX(0x0000ff), RGBHEX(0xff0000),
-  RGBHEX(0x00ffff), RGBHEX(0xff00ff), RGBHEX(0xffff00)
-};
-
-void ili9341_test(int mode) {
-  int x, y;
-  int i;
-  switch (mode) {
-    default:
-#if 1
-    lcd_fill(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-    for (y = 0; y < LCD_HEIGHT; y++) {
-      lcd_fill(0, y, LCD_WIDTH, 1, RGB(LCD_HEIGHT-y, y, (y + 120) % 256));
-    }
-    break;
-    case 1:
-      lcd_fill(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-      for (y = 0; y < LCD_HEIGHT; y++) {
-        for (x = 0; x < LCD_WIDTH; x++) {
-          ili9341_pixel(x, y, (y<<8)|x);
-        }
-      }
-      break;
-    case 2:
-      //lcd_send_command(0x55, 0xff00);
-      ili9341_pixel(64, 64, 0xaa55);
-    break;
-#endif
-#if 1
-    case 3:
-      for (i = 0; i < 10; i++)
-        lcd_drawfont(i, i*20, 120);
-    break;
-#endif
-#if 0
-    case 4:
-      draw_grid(10, 8, 29, 29, 15, 0, 0xffff, 0);
-    break;
-#endif
-    case 4:
-      lcd_line(0, 0, 15, 100);
-      lcd_line(0, 0, 100, 100);
-      lcd_line(0, 15, 100, 0);
-      lcd_line(0, 100, 100, 0);
-    break;
-  }
-}
-#endif
 
 #ifdef __USE_SD_CARD__
 //*****************************************************
