@@ -252,6 +252,14 @@ static void ev(uint8_t type, int dir, int steps, int x, int y) {
   screen_input(&e);
 }
 
+// The menu's rows (Band, All-HF scan, Tune, Settings, Help), 52 px each
+enum { M_BAND, M_SCAN, M_TUNE, M_SETTINGS, M_HELP };
+static void menu_tap(int row) { ev(UI_EV_TAP, 0, 0, 120, 32 + 52 * row + 26); }
+// From the menu to the SWR screen on the band on show: Band, its group, it
+static void band_again(void) {
+  menu_tap(M_BAND); ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) out_dir = argv[1];
   mkdir("build", 0755); mkdir(out_dir, 0755);
@@ -260,8 +268,8 @@ int main(int argc, char **argv) {
   sim_cals[n_sim_cals].a = ALL_HF_START; sim_cals[n_sim_cals++].z = ALL_HF_STOP;
 
   set_band("20m");
-  shot("00-boot-menu");                                // power up: the menu, "SWR: 20m" first
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // back to sweeping 20m
+  shot("00-boot-menu");                                // power up: the menu, Band highlighted
+  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Band, HF, 20m
   shot("00b-boot-20m-sweeping");                       // no sweep yet
 
   sweep_antenna(14.12e6, 44, 20);                     // a 20 m dipole, dip in band
@@ -341,12 +349,12 @@ int main(int argc, char **argv) {
   shot("29-other-bands");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
   shot("30-back-to-main");
-  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu
-  ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // Band, from the menu
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu, Band highlighted
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Band, from the menu
   shot("30a-band-from-menu");
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // back: the menu, Band highlighted
   shot("30b-picker-back-to-menu");
-  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 20m
+  band_again();                                       // 20m
 
   // Calibration wizard: 20 m, with a wrong part on the way
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
@@ -398,7 +406,7 @@ int main(int argc, char **argv) {
   set_band("20m"); sweep_efhw();
   ev(UI_EV_TAP, 0, 0, 200, 300);                      // MENU
   shot("60-menu");
-  ev(UI_EV_STEP, 1, 3, 0, 0);
+  ev(UI_EV_STEP, 1, 1, 0, 0);
   shot("61-menu-jog-scan");
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // All-HF scan: sweeping 160m
   shot("62-scan-start");
@@ -415,7 +423,7 @@ int main(int argc, char **argv) {
   // Without the All HF calibration: the scan asks first
   for (int i = 0; i < n_sim_cals; i++)
     if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("67-scan-prompt");                             // which bands, CALIBRATE highlighted
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // CALIBRATE: All HF
   shot("68-cal-all-hf");
@@ -434,7 +442,7 @@ int main(int argc, char **argv) {
   for (int k = 0; k < 10; k++) sweep_efhw();
   shot("69c-scan-all-hf");                            // every band calibrated
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the menu
-  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 15m, now on All HF: CAL ~
+  band_again();                                       // 15m, now on All HF: CAL ~
   sweep_efhw();
   shot("70-main-15m-all-hf");
 
@@ -448,7 +456,8 @@ int main(int argc, char **argv) {
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the menu
   shot("81b-menu-daylight");
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the root: stays
-  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 20m
+  band_again();                                       // 20m
+  sweep_antenna(14.12e6, 44, 20);
   shot("82-main-daylight");
   ev(UI_EV_TAP, 0, 0, 120, 300);                      // CAL, in Daylight
   shot("83-cal-daylight");
@@ -458,7 +467,7 @@ int main(int argc, char **argv) {
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: Night red
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_TAP, 0, 0, 120, 58);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); band_again(); sweep_antenna(14.12e6, 44, 20);
   shot("85-main-night-red");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("86-settings-night-red");
@@ -473,7 +482,7 @@ int main(int argc, char **argv) {
   if (touch_cals != 1) { printf("  FAIL touch calibration did not run\n"); fails++; }
   ev(UI_EV_TAP, 0, 0, 120, 300);                      // About
   shot("88-about");
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_TAP, 0, 0, 120, 58);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); band_again();
   sweep_antenna(14.12e6, 75, 20);                     // a 75 ohm antenna, at 75 ohm
   shot("89-main-75-ohm");
   if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
@@ -526,7 +535,7 @@ int main(int argc, char **argv) {
       ev(UI_EV_HOLD, 0, 0, 0, 0);
     }
     ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the menu
-    ev(UI_EV_TAP, 0, 0, 120, 32 + 48 + 24);           // Band
+    menu_tap(M_BAND);
     ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
     shot("106-help-from-band-picker");
     ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back to the picker
@@ -536,7 +545,7 @@ int main(int argc, char **argv) {
     // Mid-scan: help pauses the scan, back resumes it where it was
     set_band("20m");
     double was_start = f_start;
-    ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // from Band past Tune to All-HF scan
+    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // from Band to All-HF scan
     for (int k = 0; k < 3; k++) sweep_efhw();         // 160m, 80m, 60m in; 40m sweeping
     double mid_start = f_start;
     ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
@@ -550,7 +559,7 @@ int main(int argc, char **argv) {
     ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the menu
 
     // Mid-calibration: help on the wrong-part warning, back to the same step
-    ev(UI_EV_TAP, 0, 0, 120, 58);                     // SWR: 20m
+    band_again();                                     // 20m
     sweep_antenna(14.12e6, 44, 20);
     ev(UI_EV_TAP, 0, 0, 120, 300);                    // CAL
     sim_part = CAL_OPEN; ev(UI_EV_PUSH, 0, 0, 0, 0);  // OPEN
@@ -568,7 +577,7 @@ int main(int argc, char **argv) {
   {
     screen_init(false);
     set_band("20m"); sweep_antenna(14.12e6, 44, 20);
-    ev(UI_EV_TAP, 0, 0, 120, 32 + 48 * 2 + 24);       // Tune: pick a band
+    menu_tap(M_TUNE);                                 // Tune: pick a band
     shot("119-tune-pick-a-band");                     // HF highlighted
     ev(UI_EV_PUSH, 0, 0, 0, 0);                       // HF
     shot("119a-tune-hf-bands");                       // 20m highlighted
