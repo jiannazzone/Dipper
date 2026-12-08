@@ -87,7 +87,7 @@ Screens, interaction rules and open questions: [doc/ui-plan.md](doc/ui-plan.md).
   lands far off, and save the config as soon as it is done so it only runs
   once. Offer the generator chip choice on the same pass, with "not sure:
   keep the default" ([#20](https://github.com/jiannazzone/Dipper/issues/20)).
-- Powers up into the menu, the root of every screen; its first row resumes the last band ([#19](https://github.com/jiannazzone/Dipper/issues/19)).
+- Powers up into the menu, the root of every screen; the band picker highlights the band on show (since power-on the last used, at power-up the last calibrated) ([#19](https://github.com/jiannazzone/Dipper/issues/19)).
 - **Tune mode:** one frequency, live ([#28](https://github.com/jiannazzone/Dipper/issues/28)).
 - **Help pages:** a short page per screen from the title bar's ? ([#29](https://github.com/jiannazzone/Dipper/issues/29)).
 

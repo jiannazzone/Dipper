@@ -15,8 +15,10 @@ ladder.
 ## Principles
 
 1. **The menu is home.** Dipper boots into the menu, the root of every
-   screen. Its first row goes back to sweeping the band swept last, one push;
-   Band picks another. Back always goes up a level, towards the menu.
+   screen, with Band highlighted: a band is three pushes away (Band, its
+   group, the band; the band on show is highlighted at each step: the one
+   used last since power-on, or at power-up the one calibrated last). Back
+   always goes up a level, towards the menu.
 2. **One answer first.** The biggest thing on the screen is the SWR, with a
    word that says what it means (GOOD, OK, HIGH, VERY HIGH). Details come
    after.
@@ -70,21 +72,23 @@ first boot ──> touch calibration ──> generator chip ──┐
                                                        v
 power on ──────────────────────────────────────────> MENU (the root)
                                                        │
-   ┌──────────────┬──────────────┬──────────────┬─────┴─────────┐
+   ┌──────────────┬──────────────┼──────────────┬───────────────┐
    v              v              v              v               v
-SWR: 20m        Band          All-HF scan     Settings         Help
-(last band)   groups, tiles   (no calibration? ask first:      a page
-   │          / custom range   SCAN ANYWAY / CALIBRATE)        per screen
-   │              │            rows: a band ─┐
-   v              v            CAL ALL HF    │
-   └─────> MAIN SWR SCREEN <─────────────────┘
+ Band          All-HF scan      Tune          Settings         Help
+groups, tiles  (no calibration? (picks a band  theme, chip,    a page
+/ custom range  ask first:       first)        jog, touch      per screen
+   │            SCAN ANYWAY /
+   │            CALIBRATE)
+   │            rows: a band ─┐
+   v            CAL ALL HF    │
+ MAIN SWR SCREEN <────────────┘
            BAND (picker, back returns here)
            CAL  (OPEN SHORT LOAD, saved)
            ‹ MENU, or hold: back to the menu
 ```
 
-Tune (Menu, Tune; between Band and All-HF scan) picks a band first, then
-tunes it; hold or ‹ goes back to the picker, and from there to the menu.
+Tune picks a band first, then tunes it; hold or ‹ goes back to the picker, and
+from there to the menu.
 
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
 
@@ -177,9 +181,9 @@ else All HF's (Decisions 2).
 ### Menu
 
 The root: Dipper powers up here, and back from the main screen, All-HF scan
-and Settings comes here. Rows: **SWR: 20m** (back to sweeping
-the band swept last, with its range), Band, Tune, All-HF scan, Settings, Help. The All HF calibration starts from All-HF scan, where it is
-used. A band's own calibration
+and Settings comes here. Rows, in this order: Band, All-HF scan, Tune,
+Settings, Help, with Band highlighted at power-up. The All HF calibration
+starts from All-HF scan, where it is used. A band's own calibration
 starts from CAL on the main screen, so the menu has no plain Calibrate.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
@@ -298,10 +302,13 @@ these can come back later as a Menu item if people ask.
 8. **The menu is the root, and Dipper powers up into it.** Dipper does
    several jobs (one band, a scan, Tune, Settings), so the SWR screen is one
    destination, not a home with everything hanging off it; back from it goes
-   up to the menu rather than landing in a sweep. The menu's first row resumes
-   the band swept last in one push, with nothing new to remember through a
-   flat coin cell. (Replaces powering up into the band menu, #19, which
-   replaced powering up sweeping the last band.)
+   up to the menu rather than landing in a sweep. Going back to the band
+   swept last is Band, push, push: the picker highlights it at each step
+   (at power-up, the band calibrated last: the backup registers are off by
+   default).
+   Nothing new to remember through a flat coin cell. (Replaces powering up
+   into the band menu, #19, which replaced powering up sweeping the last
+   band; an "SWR: last band" row at the top of the menu came and went.)
 
 ### Still open
 
