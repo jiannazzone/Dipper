@@ -1706,7 +1706,10 @@ VNA_SHELL_FUNCTION(cmd_si5351time)
 #endif
 
 #ifdef ENABLE_SI5351_REG_COMMAND
-// si {reg} [count]: read generator registers; si w {reg} {data}: write one
+// si {reg} [count]: read generator registers; si w {reg} {data}: write one.
+// Runs in the shell thread, without waiting for the sweep thread (so it works
+// even when that one is stuck, #36): send 'pause' first so a sweep is not
+// using I2C at the same time.
 VNA_SHELL_FUNCTION(cmd_si5351reg)
 {
   if (argc == 3 && get_str_index(argv[0], "w") == 0) {
@@ -1992,7 +1995,7 @@ static const VNAShellCommand commands[] =
     {"i2c"         , cmd_i2c         , CMD_WAIT_MUTEX},
 #endif
 #ifdef ENABLE_SI5351_REG_COMMAND
-    {"si"          , cmd_si5351reg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+    {"si"          , cmd_si5351reg   , 0},
 #endif
 #ifdef ENABLE_LCD_COMMAND
     {"lcd"         , cmd_lcd         , CMD_WAIT_MUTEX},
