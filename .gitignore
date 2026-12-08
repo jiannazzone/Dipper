@@ -1,7 +1,8 @@
 *~
 .DS_Store
 .dep
-build*
+/build*/
+/build.log
 test
 python
 *.py
