@@ -278,6 +278,13 @@ static inline void touch_wait_release(void) {
     chThdSleepMilliseconds(10);
 }
 
+// Wait for the finger to lift, if one is down: a screen's tap may have run
+// something that already waited for it (touch calibration)
+static void touch_wait_lift(void) {
+  if (last_touch_status)                        // touch_status() when last checked
+    touch_wait_release();
+}
+
 static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *data) {
   // Clear screen and ask for press
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
@@ -291,6 +298,9 @@ static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *dat
 }
 
 void ui_touch_cal_exec(void) {
+  // Started by a tap (Settings): let that finger go first, or its release
+  // would be taken as the first target
+  touch_wait_lift();
   ui_set_landscape();
   const uint16_t x1 = CALIBRATION_OFFSET - TOUCH_MARK_X;
   const uint16_t y1 = CALIBRATION_OFFSET - TOUCH_MARK_Y;
@@ -450,7 +460,7 @@ static void ui_process_touch(void) {
     ui_touch_portrait(&x, &y);
     ui_send(UI_EV_TAP, 0, 0, x, y);
     ui_draw();                                    // show it before the finger lifts
-    touch_wait_release();                         // then the next touch is a new press
+    touch_wait_lift();                            // then the next touch is a new press
   }
 }
 

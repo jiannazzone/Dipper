@@ -36,6 +36,11 @@ static int redraws;
 freq_t getFrequency(uint16_t i) { return (freq_t)(f_start + (f_stop - f_start) * i / (sweep_points - 1) + 0.5); }
 void request_to_redraw(uint16_t mask) { (void)mask; redraws++; }
 int adc_vbat_read(void) { return sim_vbat_mv; }
+sim_config_t config;
+static int config_saves, touch_cals;
+int  config_save(void) { config_saves++; return 0; }
+void si5351_set_band_mode(uint16_t t) { (void)t; }
+void ui_touch_cal_exec(void) { touch_cals++; }
 
 // Calibrations saved in the simulated flash: 20 m, 2 m, 70 cm, GMRS / FRS
 // (each over its band's sweep) and "All HF", 1.5 to 30 MHz
@@ -387,6 +392,42 @@ int main(int argc, char **argv) {
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // back on 15m, now on All HF: CAL ~
   sweep_efhw();
   shot("70-main-15m-all-hf");
+
+  // Settings: every row, the themes on the main screen, 75 ohm, About
+  set_band("20m"); sweep_antenna(14.12e6, 44, 20);
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // menu
+  ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // up wraps to Settings
+  shot("80-settings");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Theme: Daylight
+  shot("81-settings-daylight");
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  shot("82-main-daylight");
+  ev(UI_EV_TAP, 0, 0, 120, 300);                      // CAL, in Daylight
+  shot("83-cal-daylight");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);
+  sweep_constant(0.01, 0.005); sim_cal_status = 0;    // flat, no cal: the amber badge and FLAT
+  shot("84-main-daylight-no-cal");
+  set_band("20m"); sweep_antenna(14.12e6, 44, 20);
+  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: Night red
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  shot("85-main-night-red");
+  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("86-settings-night-red");
+  ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
+  ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
+  ev(UI_EV_TAP, 0, 0, 120, 150);                      // Generator: MS5351
+  ev(UI_EV_TAP, 0, 0, 120, 200);                      // Jog: Up = next
+  shot("87-settings-changed");
+  ev(UI_EV_TAP, 0, 0, 120, 250);                      // Touch calibration
+  if (touch_cals != 1) { printf("  FAIL touch calibration did not run\n"); fails++; }
+  ev(UI_EV_TAP, 0, 0, 120, 300);                      // About
+  shot("88-about");
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  sweep_antenna(14.12e6, 75, 20);                     // a 75 ohm antenna, at 75 ohm
+  shot("89-main-75-ohm");
+  if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
+  config._ui_flags = 0;
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;
