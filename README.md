@@ -8,10 +8,16 @@ hand to someone at Field Day: portrait with the ports on top, big buttons,
 a clear SWR curve, and nothing else to get lost in. No Smith charts, no
 S21, no TDR, no menus nine levels deep.
 
-> **Status: just started.** NanoVNA-D has been cut down to an S11
-> measurement core with a placeholder screen, meant to be driven over USB
-> by NanoVNA-Saver or NanoVNA-App (not yet tested on hardware). See
-> [ROADMAP.md](ROADMAP.md) for the plan.
+<p>
+<img src="doc/screens/menu.png" width="180" alt="Menu">
+<img src="doc/screens/swr-20m.png" width="180" alt="SWR on 20 m">
+<img src="doc/screens/cal-open.png" width="180" alt="Calibrating">
+<img src="doc/screens/scan.png" width="180" alt="All-HF scan">
+</p>
+
+> **Status: alpha.** Works on the H; being tried by a few testers. Read the
+> **[manual](doc/manual.md)**, and report problems with the version and build
+> from Settings → About. See [ROADMAP.md](ROADMAP.md) for the plan.
 
 ## The idea
 
@@ -36,6 +42,9 @@ driver ([Zadig](https://zadig.akeo.ie/)). Flashing with "Erase settings and
 calibrations" on starts Dipper fresh, with first boot (touch calibration, the
 generator check, an offer to calibrate every band); off, it keeps them.
 
+Then see the **[manual](doc/manual.md)**: first boot, bands, calibrating,
+the SWR screen, Tune, the all-HF scan, settings, and USB.
+
 The page's source is [`flasher/`](flasher) (WebUSB DFU, from DipStick-H's);
 CI builds the firmware and publishes both on GitHub Pages.
 
@@ -45,8 +54,10 @@ Settings → About shows Dipper's version and the build: the commit it was built
 from, as on the web flasher page (`-dirty` for a build with uncommitted
 changes). Give both when reporting a problem. Over USB, `info` shows the same.
 
-Dipper is numbered MAJOR.MINOR.PATCH, with `-dev` between releases, and
-releases are tagged `vMAJOR.MINOR.PATCH`. The number is `DIPPER_VERSION` in
+Dipper is numbered MAJOR.MINOR.PATCH, with `-alpha.N` for test releases and
+`-dev` between releases. Each release is tagged `v` plus its number (such as
+`v0.1.0-alpha.1`) and has a [GitHub release](https://github.com/jiannazzone/Dipper/releases)
+with its firmware; the web flasher always has the latest build from `main`. The number is `DIPPER_VERSION` in
 `nanovna.h`; the build comes from git at `make` time.
 
 The `version` command answers `1.2.52`, the NanoVNA-D core Dipper is built on,
@@ -96,3 +107,5 @@ with the computer's own C compiler; CI runs them too.
 code as the H, for a set of simulated sweeps and jog / touch events, and
 saves them as `build/sim/*.png` (CI attaches them to each run). It fails if a
 screen's display list overflows or two texts overlap.
+`tools/sim/doc-screens.sh` then copies the frames the manual uses into
+`doc/screens`; run it after changing a screen they show.

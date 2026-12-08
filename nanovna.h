@@ -84,10 +84,10 @@
 /*
  * main.c
  */
-// Dipper's version (#23): MAJOR.MINOR.PATCH, "-dev" between releases, tagged
-// vMAJOR.MINOR.PATCH on release. Shown on About and by 'info', with the
+// Dipper's version (#23): MAJOR.MINOR.PATCH, "-alpha.N" for test builds,
+// "-dev" between releases; each release tagged v plus this. Shown on About and by 'info', with the
 // commit it was built from (DIPPER_BUILD, build/dipper_build.h, set by make).
-#define DIPPER_VERSION           "0.1.0-dev"
+#define DIPPER_VERSION           "0.1.0-alpha.1"
 // What the 'version' command prints: the NanoVNA-D core Dipper is built on.
 // NanoVNA-Saver picks its sweep commands from it (scan with a mask needs
 // 0.7.1 or later), so it stays a NanoVNA-D number.

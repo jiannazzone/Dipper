@@ -8,3 +8,4 @@ TAGS
 .emacs-dirvars
 *png
 /_site/
+!/doc/screens/*.png
