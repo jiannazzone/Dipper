@@ -25,6 +25,20 @@ S21, no TDR, no menus nine levels deep.
   LOAD. Or every band at once: OPEN on all of them, then SHORT, then LOAD.
 - **Multiband antennas:** one scan across every HF band.
 
+## Install
+
+Open **<https://jiannazzone.github.io/Dipper/>** in Chrome, Edge or Opera on a
+computer and follow the steps: put the H in update mode (hold the jog in while
+switching it on: the screen stays white), connect it with USB, save a backup of
+what is on it, then flash. The page always has the firmware built from `main`,
+and checks it before writing. On Windows the bootloader may need the WinUSB
+driver ([Zadig](https://zadig.akeo.ie/)). Flashing with "Erase settings and
+calibrations" on starts Dipper fresh, with first boot (touch calibration, the
+generator check, an offer to calibrate every band); off, it keeps them.
+
+The page's source is [`flasher/`](flasher) (WebUSB DFU, from DipStick-H's);
+CI builds the firmware and publishes both on GitHub Pages.
+
 ## Credits
 
 Dipper is built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by

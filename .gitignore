@@ -3,7 +3,8 @@
 .dep
 /build*/
 /build.log
-test
+/test
 TAGS
 .emacs-dirvars
 *png
+/_site/
