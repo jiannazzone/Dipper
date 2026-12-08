@@ -59,6 +59,9 @@ jobs:
       - name: Host tests
         run: make test
 
+      - name: Simulator screens
+        run: make sim
+
       - name: Upload firmware
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -67,4 +70,11 @@ jobs:
             build/Dipper-H.bin
             build/Dipper-H.hex
             build/Dipper-H.elf
+          if-no-files-found: error
+
+      - name: Upload simulator screens
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Dipper-screens-${{ github.sha }}
+          path: build/sim/*.png
           if-no-files-found: error
