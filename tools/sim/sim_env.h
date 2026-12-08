@@ -18,6 +18,9 @@
 #define CAL_LOAD           0                    // nanovna.h
 #define CAL_OPEN           1                    // nanovna.h
 #define CAL_SHORT          2                    // nanovna.h
+#define GEN_TEST_POINTS    101                  // nanovna.h
+#define GEN_TEST_START     50000000U            // nanovna.h
+#define GEN_TEST_STOP      900000000U           // nanovna.h
 #define DIPPER_VERSION     "0.1.0-dev (sim)"
 
 typedef uint32_t freq_t;
@@ -41,6 +44,7 @@ int caldata_slot_for(freq_t start, freq_t stop);
 int caldata_save(uint32_t id);
 void cal_collect(uint16_t type);
 void cal_done(void);
+void generator_test(int8_t db[3][GEN_TEST_POINTS]);
 
 // Settings (config_t's fields the screens use)
 typedef struct { uint16_t _vna_mode; uint8_t _band_mode, _ui_flags; } sim_config_t;

@@ -174,11 +174,10 @@ No saved Dipper config: a welcome page (tap anywhere to start, or push the
 jog to skip), touch calibration (two corner targets, drawn in portrait like
 every other screen), then a check target; a tap more than 20 px off offers to
 line it up again. A jog push skips at any point and keeps the screen's
-default. Then the generator chip: Si5351, MS5351, SWC5351, with the hint "Most
-H units sold in recent years have the MS5351. Not sure? Keep MS5351." (MS5351
-highlighted) and "If 2 m and higher bands read oddly, try another in
-Settings": the chips' frequency plans part above about 120 MHz. Then the
-menu. The config is saved after the touch check and after the chip.
+default. Then the generator chip: Si5351, MS5351, SWC5351, or **CHECK FOR
+ME** (highlighted), which finds it (Decisions 7). Then the menu. The config is
+saved after the touch check and after the chip. Settings → Generator chip opens
+the same page.
 
 ## Visual system
 
@@ -254,12 +253,16 @@ these can come back later as a Menu item if people ask.
    than it is. Either costs a few hundred bytes; the icon is the honest one.
    NanoVNA-D drew bars between 3.2 and 4.1 V.
 6. **Help is a few lines per screen.**
-7. **Generator chip detection: worth trying, not promised.** The Si5351's
-   register 0 holds a revision ID and PLL lock bits; the firmware has the
-   read for it but compiles it out. Whether the MS5351 or SWC5351 answer
-   differently is unknown: read the registers on each kind of board
-   ([#11](https://github.com/jiannazzone/Dipper/issues/11)). Until then
-   first boot asks.
+7. **Generator chip: Dipper checks it.** Almost nobody knows which chip their
+   H has (it is under the case and a shield), and the registers don't tell
+   them apart. But the three chips' frequency plans ask different things of
+   the chip, and a plan the chip can't keep up with drops out over the
+   frequencies it can't make, whatever is on PORT 1. So the check sweeps
+   50-900 MHz with each plan, reading the reference channel's level, counts
+   dropouts (points 12 dB under the plan's upper quartile), and takes the most
+   demanding plan that runs cleanly (SWC5351, then MS5351, then Si5351). It
+   shows the three level curves with the verdict, and USE sets it. Without a
+   clean plan it says it can't tell and the list is there.
 
 8. **The menu is the root, and Dipper powers up into it.** Dipper does
    several jobs (one band, a scan, Tune, Settings), so the SWR screen is one
@@ -271,10 +274,10 @@ these can come back later as a Menu item if people ask.
 
 ### Still open
 
-- **Default generator chip.** Now MS5351, the first-boot highlight and the
-  config default, going by DipStick-H's README (most new H units have it).
-  Detecting the chip would replace the hint: still needs register reads from
-  boards with each chip (#11).
+- **Generator check thresholds.** The 12 dB dropout rule and "most demanding
+  clean plan" come from how the plans differ, tried on one H so far. Check
+  them on boards with each chip. The config default (used only until first
+  boot asks) is MS5351.
 
 ## Issues
 

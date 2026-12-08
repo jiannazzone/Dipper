@@ -106,6 +106,23 @@ void cal_collect(uint16_t type) {
   sim_cal_status = 0;
 }
 void cal_done(void) { sim_cal_status = CALSTAT_APPLY; }
+
+// The generator check on an Si5351 board: the MS5351 plan asks it for
+// 300-400 MHz on the fundamental (PLL too fast), the SWC5351 plan for a
+// fixed PLL too fast below 130 MHz and the fundamental to 588 MHz
+static int sim_chip = 0;
+void generator_test(int8_t db[3][GEN_TEST_POINTS]) {
+  for (int m = 0; m < 3; m++)
+    for (int i = 0; i < GEN_TEST_POINTS; i++) {
+      double f = GEN_TEST_START + (double)(GEN_TEST_STOP - GEN_TEST_START) * i / (GEN_TEST_POINTS - 1);
+      int level = -20 - (int)(f / 100e6) - (i * 7 % 3);          // a slow fall, a little ripple
+      bool out = false;
+      if (sim_chip == 0 && m == 1) out = f > 300e6 && f <= 400e6;
+      if (sim_chip == 0 && m == 2) out = f <= 130e6 || (f > 300e6 && f <= 588e6);
+      if (sim_chip == 1 && m == 2) out = f > 400e6 && f <= 588e6;
+      db[m][i] = (int8_t)(out ? level - 35 : level);
+    }
+}
 int caldata_slot_for(freq_t start, freq_t stop) {
   int c = caldata_find(start, stop, true);
   return c >= 0 ? c : n_sim_cals;
@@ -441,7 +458,9 @@ int main(int argc, char **argv) {
   shot("86-settings-night-red");
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
   ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
-  ev(UI_EV_TAP, 0, 0, 120, 150);                      // Generator: MS5351
+  ev(UI_EV_TAP, 0, 0, 120, 150);                      // Generator chip: its page
+  shot("87a-chip-from-settings");
+  ev(UI_EV_TAP, 0, 0, 120, 170);                      // MS5351: saved, back to Settings
   ev(UI_EV_TAP, 0, 0, 120, 200);                      // Jog: Up = next
   shot("87-settings-changed");
   ev(UI_EV_TAP, 0, 0, 120, 250);                      // Touch calibration
@@ -465,11 +484,20 @@ int main(int argc, char **argv) {
   shot("94-touch-check-missed");
   ev(UI_EV_TAP, 0, 0, 10, 10);                        // calibrate again
   ev(UI_EV_TAP, 0, 0, 125, 196);                      // on target
-  shot("95-generator-chip");                          // MS5351 highlighted
-  ev(UI_EV_STEP, -1, 1, 0, 0);
-  shot("96-generator-chip-si5351");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Si5351: saved, the menu
+  shot("95-generator-chip");                          // CHECK FOR ME highlighted
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // the check
+  shot("96-generator-check-si5351");                  // looks like the Si5351
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // USE Si5351: saved, the menu
   shot("97-first-boot-done-menu");
+  // The check on an MS5351 board: the Si5351 and MS5351 plans both run, the
+  // SWC5351's doesn't: the MS5351, the most demanding that runs
+  sim_chip = 1;
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
+  ev(UI_EV_TAP, 0, 0, 120, 150); ev(UI_EV_TAP, 0, 0, 120, 300);                      // chip, CHECK
+  shot("97a-generator-check-ms5351");
+  if (config._band_mode != 0) { printf("  FAIL the check changed the chip before USE\n"); fails++; }
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  sim_chip = 0;
   if (config._band_mode != 0) { printf("  FAIL generator chip not set\n"); fails++; }
   // Skipped with the jog at the first target: straight to the chip
   screen_init(true); touch_skip = true;

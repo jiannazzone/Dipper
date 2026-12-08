@@ -1141,6 +1141,36 @@ void select_range(freq_t start, freq_t stop) {
   update_frequencies();
 }
 
+// Generator chip check (#20): sweep GEN_TEST_START..GEN_TEST_STOP with each
+// chip setting, reading the reference channel's level instead of S11. A chip
+// asked for frequencies it can't make (an Si5351 past its PLL range) drops
+// out over those stretches, whatever is on PORT 1. Puts everything back.
+void generator_test(int8_t db[3][GEN_TEST_POINTS]) {
+  freq_t f0 = frequency0, f1 = frequency1;
+  uint16_t points = sweep_points, mode = props_mode;
+  uint8_t chip = config._band_mode;
+  void (*func)(float *) = sample_func;
+
+  FREQ_STARTSTOP();
+  frequency0 = GEN_TEST_START; frequency1 = GEN_TEST_STOP; sweep_points = GEN_TEST_POINTS;
+  update_frequencies();
+  sample_func = fetch_amplitude_ref;
+  for (int m = 0; m < 3; m++) {
+    si5351_set_band_mode(m);
+    sweep(false, SWEEP_CH0_MEASURE);
+    for (int i = 0; i < GEN_TEST_POINTS; i++) {
+      float p = measured[0][i][0] * measured[0][i][0] + measured[0][i][1] * measured[0][i][1];
+      float d = p > 1e-20f ? vna_log10f_x_10(p) : -127.0f;
+      db[m][i] = d < -127.0f ? -127 : d > 127.0f ? 127 : (int8_t)(d >= 0 ? d + 0.5f : d - 0.5f);
+    }
+  }
+  sample_func = func;
+  si5351_set_band_mode(chip);
+  props_mode = mode;
+  frequency0 = f0; frequency1 = f1; sweep_points = points;
+  update_frequencies();                         // and the sweep's data is dropped as stale
+}
+
 void reset_sweep_frequency(void){
   frequency0 = cal_frequency0;
   frequency1 = cal_frequency1;

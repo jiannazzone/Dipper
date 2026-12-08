@@ -73,13 +73,14 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
-       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP };
+       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
 static uint8_t picker_from = SCR_MENU;   // where the band picker goes back to
 static uint8_t cal_from = SCR_MAIN;      // where the calibration wizard goes back to
 static void go(uint8_t scr, int f);
+static void open_chip(uint8_t from);
 
 static bool have_sweep;                  // measured[] holds a finished sweep
 static int  dip;                         // lowest SWR point of the last frame
@@ -903,7 +904,7 @@ static void settings_change(int r) {
   switch (r) {
     case 0: config._ui_flags = (config._ui_flags & ~3) | ((UI_THEME() + 1) % 3); break;
     case 1: config._ui_flags ^= 4; break;
-    case 2: config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); break;
+    case 2: open_chip(SCR_SETTINGS); return;          // the chip page, with its check
     case 3: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
     case 4: ui_touch_cal_exec(); break;                // its own screens, landscape, then back here
     case 5: go(SCR_ABOUT, 0); return;
@@ -1010,12 +1011,12 @@ static void welcome_build(void) {
 static void run_touch_cal(void) {
   check_miss = -1;
   if (ui_touch_cal_exec()) { config_save(); go(SCR_TOUCH_CHECK, 0); }
-  else go(SCR_CHIP, 1);
+  else open_chip(SCR_WELCOME);
 }
 
 static void welcome_input(const ui_event_t *e) {
   if (e->type == UI_EV_TAP) run_touch_cal();
-  else if (e->type == UI_EV_PUSH) go(SCR_CHIP, 1);
+  else if (e->type == UI_EV_PUSH) open_chip(SCR_WELCOME);
 }
 
 static void touch_check_build(void) {
@@ -1035,54 +1036,142 @@ static void touch_check_build(void) {
 }
 
 static void touch_check_input(const ui_event_t *e) {
-  if (e->type == UI_EV_PUSH) { go(SCR_CHIP, 1); return; }
+  if (e->type == UI_EV_PUSH) { open_chip(SCR_WELCOME); return; }
   if (e->type != UI_EV_TAP) return;
   if (check_miss >= 0) { run_touch_cal(); return; }  // missed: calibrate again
   int dx = e->x - CHECK_X, dy = e->y - CHECK_Y, d2 = dx * dx + dy * dy;
-  if (d2 <= CHECK_OK * CHECK_OK) { go(SCR_CHIP, 1); return; }
+  if (d2 <= CHECK_OK * CHECK_OK) { open_chip(SCR_WELCOME); return; }
   int d = 0;
   while ((d + 1) * (d + 1) <= d2) d++;               // whole pixels
   check_miss = d;
   request_to_redraw(REDRAW_CLRSCR);
 }
 
-// Generator chip: no reliable way to read it yet (#11), so a hint instead
+// Generator chip: pick it, or let the check find it. The registers can't tell
+// the chips apart yet (#11); the reference level can (generator_test()).
 #define CHIP_Y     104
 #define CHIP_ROW_H  44                  // rows at least 44 px (doc/ui-plan.md)
+#define CHIP_CHECK   3                  // focus on the CHECK FOR ME key
+static uint8_t chip_from = SCR_WELCOME;  // first boot, or Settings
+static int8_t  gen_db[3][GEN_TEST_POINTS];
+static int     gen_best = -1;            // the check's verdict, -1 can't tell
+static int     gen_drops[3], gen_level[3];
+
+static void open_chip(uint8_t from) {
+  chip_from = from;
+  go(SCR_CHIP, from == SCR_WELCOME ? CHIP_CHECK : config._band_mode);
+}
+
 static void chip_build(void) {
   dt_gfx_begin(C_BG);
-  title_plain("Generator chip");
+  if (chip_from == SCR_WELCOME) title_plain("Generator chip"); else title_bar("Generator chip");
   int y = text_wrap(14, 42, DT_W - 28, &dt_font_body, C_FG, 17, "Which oscillator chip is in this H?");
   text_wrap(14, y + 4, DT_W - 28, &dt_font_small, C_DIM, 15,
-            "Most H units sold in recent years have the MS5351. Not sure? Keep MS5351.");
+            "Not sure? CHECK FOR ME tries each one.");
   for (int r = 0; r < 3; r++) {
     int ry = CHIP_Y + r * CHIP_ROW_H;
     if (r == focus) { dt_rect(0, ry, DT_W, CHIP_ROW_H, C_SEL); dt_rect(0, ry, 3, CHIP_ROW_H, C_ACCENT); }
-    dt_text(14, ry + 9, &dt_font_head, C_FG, DT_LEFT, gen_name[r]);
-    if (r == 1) dt_text(DT_W - 12, ry + 12, &dt_font_small, C_GOOD, DT_RIGHT, "most new units");
+    dt_text(14, ry + 11, &dt_font_head, C_FG, DT_LEFT, gen_name[r]);
+    if (r == config._band_mode && chip_from != SCR_WELCOME)
+      dt_text(DT_W - 12, ry + 14, &dt_font_small, C_ACCENT, DT_RIGHT, "in use");
     dt_hline(0, ry + CHIP_ROW_H - 1, DT_W, 1, C_PANEL);
   }
-  text_wrap(14, CHIP_Y + 3 * CHIP_ROW_H + 10, DT_W - 28, &dt_font_small, C_DIM, 15,
-            "If 2 m and higher bands read oddly, try another in Settings.");
+  soft_key(0, DT_W, focus < 0 ? "CHECKING" DT_S_ELLIPSIS : "CHECK FOR ME", true, focus == CHIP_CHECK);
 }
 
 static void chip_choose(int r) {
   config._band_mode = r;
   si5351_set_band_mode(r);
   config_save();
-  go(SCR_MENU, MENU_SWR);
+  if (chip_from == SCR_WELCOME) go(SCR_MENU, MENU_SWR);
+  else go(SCR_SETTINGS, 2);
+}
+
+// The check: each setting's reference level; the right one has no dropouts
+static void chip_check(void) {
+  focus = -1;                                        // "Checking..." on the key
+  ui_draw_now();
+  generator_test(gen_db);
+  for (int m = 0; m < 3; m++) {
+    // Its usual level: the upper quartile, so it holds even when a plan
+    // fails over half the range; a dropout is a point 12 dB under it
+    int lo = -128, hi = 127;
+    while (lo < hi) {                                // the smallest level with 3/4 of the points at or below it
+      int mid = lo + (hi - lo) / 2, c = 0;
+      for (int i = 0; i < GEN_TEST_POINTS; i++) c += gen_db[m][i] <= mid;
+      if (c * 4 >= 3 * GEN_TEST_POINTS) hi = mid; else lo = mid + 1;
+    }
+    gen_level[m] = lo;
+    gen_drops[m] = 0;
+    for (int i = 0; i < GEN_TEST_POINTS; i++) gen_drops[m] += gen_db[m][i] < lo - 12;
+  }
+  // The most demanding plan the chip runs cleanly: a chip that can do the
+  // SWC5351's (fastest PLL) can do the MS5351's, which asks more than the Si5351's
+  static const uint8_t demanding[3] = {2, 1, 0};
+  gen_best = -1;
+  for (int k = 0; k < 3 && gen_best < 0; k++)
+    if (gen_drops[demanding[k]] <= 1) gen_best = demanding[k];
+  go(SCR_GEN_CHECK, 0);
 }
 
 static void chip_input(const ui_event_t *e) {
   switch (e->type) {
-    case UI_EV_STEP: focus = list_step(focus, e, 3); break;
-    case UI_EV_PUSH: chip_choose(focus); return;
+    case UI_EV_STEP: focus = list_step(focus, e, 4); break;
+    case UI_EV_PUSH: if (focus == CHIP_CHECK) chip_check(); else chip_choose(focus); return;
+    case UI_EV_HOLD: if (chip_from != SCR_WELCOME) go(SCR_SETTINGS, 2); return;
     case UI_EV_TAP:
+      if (chip_from != SCR_WELCOME && title_back_hit(e)) { go(SCR_SETTINGS, 2); return; }
+      if (e->y >= KEYS_Y) { chip_check(); return; }
       if (e->y >= CHIP_Y && e->y < CHIP_Y + 3 * CHIP_ROW_H) chip_choose((e->y - CHIP_Y) / CHIP_ROW_H);
       return;
     default: return;
   }
   request_to_redraw(REDRAW_CLRSCR);
+}
+
+// The check's result: each setting's level across 50-900 MHz, and the verdict
+static void gen_check_build(void) {
+  char s[40];
+  dt_gfx_begin(C_BG);
+  title_bar("Generator check");
+  int top = -127;
+  for (int m = 0; m < 3; m++) for (int i = 0; i < GEN_TEST_POINTS; i++) if (gen_db[m][i] > top) top = gen_db[m][i];
+  for (int m = 0; m < 3; m++) {
+    int y0 = 38 + m * 64, cy = y0 + 16, ch = 44;
+    dt_text(10, y0, &dt_font_bold, m == gen_best ? C_GOOD : C_FG, DT_LEFT, gen_name[m]);
+    plot_printf(s, sizeof s, gen_drops[m] == 1 ? "1 dropout" : "%d dropouts", gen_drops[m]);
+    dt_text(DT_W - 10, y0 + 1, &dt_font_small, gen_drops[m] ? C_HIGH : C_DIM, DT_RIGHT, dt_strdup(s));
+    dt_hline(8, cy + ch, 224, 1, C_GRID);
+    int n = (GEN_TEST_POINTS + 1) / 2;               // every other point
+    int16_t *xy = dt_points(n);
+    if (!xy) continue;
+    for (int k = 0; k < n; k++) {
+      int i = 2 * k, d = top - gen_db[m][i];         // dB below the strongest
+      if (d > 40) d = 40;
+      xy[2 * k] = 8 + i * 223 / (GEN_TEST_POINTS - 1);
+      xy[2 * k + 1] = cy + d * ch / 40;
+    }
+    dt_polyline(xy, n, 1, m == gen_best ? C_GOOD : C_ACCENT);
+  }
+  dt_text(8, 230, &dt_font_tiny, C_DIM, DT_LEFT, "50");
+  dt_text(DT_W / 2, 230, &dt_font_tiny, C_DIM, DT_CENTER, "MHz");
+  dt_text(232, 230, &dt_font_tiny, C_DIM, DT_RIGHT, "900");
+  if (gen_best >= 0) {
+    plot_printf(s, sizeof s, "Looks like the %s", gen_name[gen_best]);
+    dt_text(10, 246, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+    plot_printf(s, sizeof s, "USE %s", gen_name[gen_best]);
+    soft_key(0, DT_W, dt_strdup(s), true, false);
+  } else {
+    dt_text(10, 246, &dt_font_head, C_OK, DT_LEFT, "Can't tell");
+    soft_key(0, DT_W, "PICK ONE", false, false);
+  }
+}
+
+static void gen_check_input(const ui_event_t *e) {
+  bool use = gen_best >= 0 && (e->type == UI_EV_PUSH || (e->type == UI_EV_TAP && e->y >= KEYS_Y));
+  if (use) { chip_choose(gen_best); return; }
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && (e->y >= KEYS_Y || title_back_hit(e))))
+    go(SCR_CHIP, gen_best >= 0 ? gen_best : CHIP_CHECK);
 }
 
 void screen_init(bool first_boot) {
@@ -1121,6 +1210,7 @@ void screen_build(void) {
     case SCR_WELCOME: welcome_build(); break;
     case SCR_TOUCH_CHECK: touch_check_build(); break;
     case SCR_CHIP:   chip_build(); break;
+    case SCR_GEN_CHECK: gen_check_build(); break;
     default:         main_build(); break;
   }
 }
@@ -1137,6 +1227,7 @@ void screen_input(const ui_event_t *e) {
     case SCR_WELCOME: welcome_input(e); break;
     case SCR_TOUCH_CHECK: touch_check_input(e); break;
     case SCR_CHIP:   chip_input(e); break;
+    case SCR_GEN_CHECK: gen_check_input(e); break;
     default:         main_input(e); break;
   }
 }
