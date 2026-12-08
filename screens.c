@@ -575,6 +575,26 @@ static void soft_key(int x, int w, const char *label, bool main, bool focused) {
   dt_text(x + w / 2, KEYS_Y + 13, &dt_font_bold, main ? C_ACCENT_FG : C_FG, DT_CENTER, label);
 }
 
+// The H's top edge from y0, PORT 1 on the right, and the part going onto it
+// (72 px tall; compact: 52, for the pass)
+static void port_drawing(int y0, const char *part, bool compact) {
+  int box = compact ? 18 : 20, arrow = compact ? 6 : 10, conn = y0 + box + arrow + 2;
+  int body = conn + (compact ? 5 : 8), bh = compact ? 21 : 32;
+  dt_rect(20, body, 200, bh, C_PANEL);
+  dt_frame(20, body, 200, bh, 1, C_GRID);
+  dt_rect(68, conn, 16, body - conn + 1, C_GRID);
+  dt_rect(156, conn, 16, body - conn + 1, C_ACCENT);
+  dt_text(76, body + (bh - 15) / 2, &dt_font_small, C_DIM, DT_CENTER, "PORT 2");
+  dt_text(164, body + (bh - 15) / 2, &dt_font_small, C_ACCENT, DT_CENTER, "PORT 1");
+  dt_rect(134, y0, 60, box, C_KEY);
+  dt_frame(134, y0, 60, box, 1, C_ACCENT);
+  dt_text(164, y0 + (box - 17) / 2 + 1, &dt_font_bold, C_FG, DT_CENTER, part);
+  dt_vline(163, y0 + box, arrow, 2, C_ACCENT);
+  int16_t *xy = dt_points(3);
+  int tip = y0 + box + arrow;
+  if (xy) { xy[0] = 159; xy[1] = tip - 5; xy[2] = 164; xy[3] = tip; xy[4] = 169; xy[5] = tip - 5; dt_polyline(xy, 3, 2, C_ACCENT); }
+}
+
 static void cal_build(void) {
   char s[48];
   dt_gfx_begin(C_BG);
@@ -589,20 +609,8 @@ static void cal_build(void) {
     dt_text(x + 35, 42, &dt_font_bold, now ? C_ACCENT_FG : done ? C_GOOD : C_DIM, DT_CENTER, part_name[cal_order[i]]);
   }
 
-  // The H's top edge, PORT 1 on the right, the part going onto it
   const char *part = part_name[cal_order[cal_step]];
-  dt_rect(20, 112, 200, 32, C_PANEL);
-  dt_frame(20, 112, 200, 32, 1, C_GRID);
-  dt_rect(68, 104, 16, 9, C_GRID);
-  dt_rect(156, 104, 16, 9, C_ACCENT);
-  dt_text(76, 120, &dt_font_small, C_DIM, DT_CENTER, "PORT 2");
-  dt_text(164, 120, &dt_font_small, C_ACCENT, DT_CENTER, "PORT 1");
-  dt_rect(134, 72, 60, 20, C_KEY);
-  dt_frame(134, 72, 60, 20, 1, C_ACCENT);
-  dt_text(164, 74, &dt_font_bold, C_FG, DT_CENTER, part);
-  dt_vline(163, 92, 10, 2, C_ACCENT);
-  int16_t *xy = dt_points(3);
-  if (xy) { xy[0] = 159; xy[1] = 97; xy[2] = 164; xy[3] = 102; xy[4] = 169; xy[5] = 97; dt_polyline(xy, 3, 2, C_ACCENT); }
+  port_drawing(72, part, false);
 
   // What to do
   plot_printf(s, sizeof s, "%s on PORT 1", part);
@@ -898,25 +906,29 @@ static void pass_build(void) {
     dt_text(x + 35, 42, &dt_font_bold, now ? C_ACCENT_FG : done ? C_GOOD : C_DIM, DT_CENTER, part_name[cal_order[i]]);
   }
   const char *part = part_name[cal_order[pass_part]];
+  bool wrong = pass_wrong >= 0 && !pass_busy;
+  if (wrong) {                                     // in place of the drawing
+    dt_rect(8, 66, DT_W - 16, 50, C_WARN_BG);
+    plot_printf(s, sizeof s, "%s reads like a%s %s.", band_table[pass_band[pass_at]].name,
+                pass_wrong == CAL_OPEN ? "n" : "", part_name[pass_wrong]);
+    dt_text(16, 72, &dt_font_bold, C_OK, DT_LEFT, dt_strdup(s));
+    dt_text(16, 93, &dt_font_body, C_FG, DT_LEFT, "Check the part on PORT 1.");
+  } else
+    port_drawing(66, part, true);
   plot_printf(s, sizeof s, "%s on PORT 1", part);
-  dt_text(10, 72, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+  dt_text(10, 122, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
   if (pass_busy) plot_printf(s, sizeof s, "Measuring %s, %d of %d" DT_S_ELLIPSIS, band_table[pass_band[pass_at]].name, pass_at + 1, pass_n);
   else if (pass_at) plot_printf(s, sizeof s, "%d of %d measured", pass_at, pass_n);
   else plot_printf(s, sizeof s, "Screw it on, then MEASURE: %d bands.", pass_n);
-  dt_text(10, 96, &dt_font_body, pass_busy ? C_ACCENT : C_DIM, DT_LEFT, dt_strdup(s));
+  dt_text(10, 143, &dt_font_body, pass_busy ? C_ACCENT : C_DIM, DT_LEFT, dt_strdup(s));
 
   // The bands: measured for this part in green, the one measuring in the accent
   for (int k = 0; k < pass_n; k++) {
     dt_color_t c = k < pass_at ? C_GOOD : k == pass_at && pass_busy ? C_ACCENT : k == pass_at && pass_wrong >= 0 ? C_OK : C_DIM;
-    dt_text(12 + (k % 4) * 56, 122 + (k / 4) * 16, &dt_font_small, c, DT_LEFT, band_table[pass_band[k]].name);
+    dt_text(12 + (k % 4) * 56, 164 + (k / 4) * 15, &dt_font_small, c, DT_LEFT, band_table[pass_band[k]].name);
   }
 
-  if (pass_wrong >= 0 && !pass_busy) {
-    dt_rect(8, 220, DT_W - 16, 50, C_WARN_BG);
-    plot_printf(s, sizeof s, "%s reads like a%s %s.", band_table[pass_band[pass_at]].name,
-                pass_wrong == CAL_OPEN ? "n" : "", part_name[pass_wrong]);
-    dt_text(16, 226, &dt_font_bold, C_OK, DT_LEFT, dt_strdup(s));
-    dt_text(16, 247, &dt_font_body, C_FG, DT_LEFT, "Check the part on PORT 1.");
+  if (wrong) {
     soft_key(0, 119, "TRY AGAIN", false, focus == 0);
     soft_key(121, DT_W - 121, "USE IT ANYWAY", true, focus == 1);
     return;
@@ -926,7 +938,7 @@ static void pass_build(void) {
       plot_printf(s, sizeof s, "Stopping part-way loses %d bands' old ones.", pass_inplace);
     else
       plot_printf(s, sizeof s, "Replaces %d older calibrations, for room.", pass_evict);
-    dt_text(10, 240, &dt_font_small, C_OK, DT_LEFT, dt_strdup(s));
+    dt_text(10, 258, &dt_font_small, C_OK, DT_LEFT, dt_strdup(s));
   }
   plot_printf(s, sizeof s, pass_busy ? "MEASURING" DT_S_ELLIPSIS : "MEASURE %s", part);
   soft_key(0, DT_W, dt_strdup(s), !pass_busy, false);
