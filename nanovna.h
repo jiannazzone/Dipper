@@ -729,6 +729,13 @@ int caldata_last_saved(void);                 // the slot saved last, -1 none
 int caldata_find(freq_t start, freq_t stop, bool exact);  // the slot calibrated over start..stop
                                               // (exact) or covering it, narrowest first; -1 none
 int caldata_slot_for(freq_t start, freq_t stop);  // where to save a calibration over start..stop
+// Calibrating many bands in one pass (#43): raw readings staged in a slot
+// (never counted as a calibration) until all three are in
+int caldata_stage(uint32_t id, freq_t start, freq_t stop, int type, const float (*raw)[2]);
+int caldata_staged(uint32_t id, freq_t start, freq_t stop, int type, float (*raw)[2]);
+void caldata_erase(uint32_t id);
+int caldata_slot_free(uint32_t taken);
+int caldata_slot_oldest(uint32_t taken);
 
 int config_save(void);
 int config_recall(void);

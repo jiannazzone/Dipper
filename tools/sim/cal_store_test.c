@@ -235,6 +235,75 @@ int main(void) {
   CHECK(caldata_slot_for(7000000u, 7300000u) == 1);            // full: the oldest, slot 1
   CHECK(caldata_slot_for(1000000u * 12, 1000000u * 12 + 500000u) == 2);   // tag 12 is in slot 2
 
+  // Staging (#43): raw readings wait in a slot that never counts as a calibration
+  {
+    memset(flash, 0xFF, sizeof flash);
+    float raw[CAL_STORE_POINTS][2], back[CAL_STORE_POINTS][2];
+    for (int k = 0; k < CAL_STORE_POINTS; k++) { raw[k][0] = 0.9f - 0.001f * k; raw[k][1] = 0.01f * k; }
+    make_cal(4, 101); caldata_save(1);                                        // a real calibration in slot 1
+    CHECK(caldata_stage(3, 14000000u, 14350000u, 1, (const float (*)[2])raw) == 0);   // OPEN
+    CHECK(get_properties(3) == NULL && caldata_find(14000000u, 14350000u, false) == -1);  // not a calibration
+    CHECK(caldata_staged(3, 14000000u, 14350000u, 1, back) == 0 && fabsf(back[10][0] - raw[10][0]) < 1e-3f);
+    CHECK(caldata_staged(3, 7000000u, 7300000u, 1, back) == -1);              // another range: nothing
+    for (int k = 0; k < CAL_STORE_POINTS; k++) raw[k][0] = -raw[k][0];
+    caldata_stage(3, 14000000u, 14350000u, 2, (const float (*)[2])raw);       // SHORT: the OPEN stays
+    CHECK(caldata_staged(3, 14000000u, 14350000u, 1, back) == 0 && back[10][0] > 0.8f);
+    CHECK(caldata_staged(3, 14000000u, 14350000u, 2, back) == 0 && back[10][0] < -0.8f);
+    caldata_stage(3, 7000000u, 7300000u, 1, (const float (*)[2])raw);         // a new range starts afresh
+    CHECK(caldata_staged(3, 7000000u, 7300000u, 2, back) == 0 && back[10][0] == 0.0f);
+    CHECK(caldata_slot_free(0) == 0 && caldata_slot_free(1u << 0) == 2 && caldata_slot_free((1u << 0) | (1u << 2)) == 3);
+    make_cal(5, 101); caldata_save(0);
+    CHECK(caldata_slot_oldest(0) == 1 && caldata_slot_oldest(1u << 1) == 0);
+    caldata_erase(1);
+    CHECK(get_properties(1) == NULL && get_properties(0) != NULL);
+  }
+
+  // What staging the raw readings as half floats costs: error terms worked
+  // out from rounded raw readings (then rounded again to store them) against
+  // from exact ones, for an SWR 1.5 load, as main.c's eterm_* do
+  {
+    double worst = 0;
+    for (int k = 0; k < CAL_STORE_POINTS; k++) {
+      double x = (double)k / (CAL_STORE_POINTS - 1);
+      double edr = 0.05 + 0.03 * x, edi = -0.02 + 0.04 * x;                  // directivity
+      double esr = 0.08 - 0.05 * x, esi = 0.03 * x;                          // source match
+      double err = 0.9 * cos(2.4 * x), eri = -0.9 * sin(2.4 * x);            // tracking, turning with delay
+      // Raw reading of an ideal G: Ed + Er G / (1 - Es G)
+      #define RAW(g, out) do { double dr = 1 - esr * (g), di = -esi * (g), nr = err * (g), ni = eri * (g), dd = dr * dr + di * di; \
+        out[0] = edr + (nr * dr + ni * di) / dd; out[1] = edi + (ni * dr - nr * di) / dd; } while (0)
+      double o[2], sh[2], ld[2], dut[2];
+      RAW(1.0, o); RAW(-1.0, sh); RAW(0.0, ld); RAW(0.2, dut);                // the DUT: G 0.2, SWR 1.5
+      double swr[2];
+      for (int pass = 0; pass < 2; pass++) {
+        double O[2], S[2], L[2];
+        for (int p = 0; p < 2; p++) {
+          O[p] = pass ? half_to_float(float_to_half((float)o[p]))  : o[p];
+          S[p] = pass ? half_to_float(float_to_half((float)sh[p])) : sh[p];
+          L[p] = pass ? half_to_float(float_to_half((float)ld[p])) : ld[p];
+        }
+        double ed[2] = {L[0], L[1]};
+        double or_ = O[0] - ed[0], oi = O[1] - ed[1], sr = S[0] - ed[0], si = S[1] - ed[1];
+        double nr = sr + or_, ni = si + oi, dr = or_ - sr, di = oi - si, d = dr * dr + di * di;
+        double es[2] = {(nr * dr + ni * di) / d, (ni * dr - nr * di) / d};           // Es = (S' + O') / (O' - S')
+        double a1 = 1 + es[0], a2 = es[1];
+        double er[2] = {-(a1 * sr - a2 * si), -(a1 * si + a2 * sr)};                 // Er = -(1 + Es) S'
+        for (int p = 0; p < 2; p++) {                                                // stored: half floats
+          ed[p] = half_to_float(float_to_half((float)ed[p]));
+          es[p] = half_to_float(float_to_half((float)es[p]));
+          er[p] = half_to_float(float_to_half((float)er[p]));
+        }
+        double mr = dut[0] - ed[0], mi = dut[1] - ed[1];                             // G = M' / (Er + Es M')
+        double qr = er[0] + mr * es[0] - mi * es[1], qi = er[1] + mr * es[1] + mi * es[0], q = qr * qr + qi * qi;
+        double gr = (mr * qr + mi * qi) / q, gi = (mi * qr - mr * qi) / q, g = sqrt(gr * gr + gi * gi);
+        swr[pass] = (1 + g) / (1 - g);
+      }
+      double e = fabs(swr[1] - swr[0]);
+      if (e > worst) worst = e;
+    }
+    printf("staged raw readings, SWR 1.5 load: largest SWR difference from exact: %.5f\n", worst);
+    CHECK(worst < 0.002);
+  }
+
   printf("largest relative error in a stored term: %.6f\n", worst_rel);
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
