@@ -74,7 +74,7 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
        SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX, SCR_SCAN_PROMPT, SCR_TUNE,
-       SCR_CAL_HUB, SCR_PASS, SCR_PASS_DONE };
+       SCR_CAL_HUB, SCR_PASS, SCR_PASS_DONE, SCR_FIRST_CAL };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -1427,7 +1427,7 @@ static void chip_choose(int r) {
   config._band_mode = r;
   si5351_set_band_mode(r);
   config_save();
-  if (chip_from == SCR_WELCOME) go(SCR_MENU, MENU_BAND);
+  if (chip_from == SCR_WELCOME) go(SCR_FIRST_CAL, 1);   // first boot: then the offer to calibrate
   else go(SCR_SETTINGS, 2);
 }
 
@@ -1518,6 +1518,34 @@ static void gen_check_input(const ui_event_t *e) {
   if (use) { chip_choose(gen_best); return; }
   if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && (e->y >= KEYS_Y || title_back_hit(e))))
     go(SCR_CHIP, gen_best >= 0 ? gen_best : CHIP_CHECK);
+}
+
+// First boot's last page: nothing is calibrated yet, so offer every band in
+// one pass (Calibrate, #43); later, it is in the menu
+static void first_cal_build(void) {
+  dt_gfx_begin(C_BG);
+  title_plain("Calibrate");
+  int y = text_wrap(14, 48, DT_W - 28, &dt_font_head, C_FG, 22, "Readings need a calibration to be right.");
+  y = text_wrap(14, y + 12, DT_W - 28, &dt_font_body, C_FG, 18,
+                "With your OPEN, SHORT and LOAD, Dipper can do every band now: three swaps, a few minutes.");
+  text_wrap(14, y + 12, DT_W - 28, &dt_font_small, C_DIM, 15, "Or later: Menu, Calibrate.");
+  soft_key(0, 119, "LATER", false, focus == 0);
+  soft_key(121, DT_W - 121, "CALIBRATE ALL", true, focus == 1);
+}
+
+static void first_cal_choose(int k) {
+  if (k == 0) go(SCR_MENU, MENU_BAND);
+  else open_pass(-1, SCR_MENU, MENU_BAND);         // every band; done or back: the menu
+}
+
+static void first_cal_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, 2); break;
+    case UI_EV_PUSH: first_cal_choose(focus); return;
+    case UI_EV_TAP:  if (e->y >= KEYS_Y) first_cal_choose(e->x < 120 ? 0 : 1); return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
 }
 
 void screen_init(bool first_boot) {
@@ -1869,6 +1897,7 @@ void screen_build(void) {
     case SCR_CAL_HUB: cal_hub_build(); break;
     case SCR_PASS:   pass_build(); break;
     case SCR_PASS_DONE: pass_done_build(); break;
+    case SCR_FIRST_CAL: first_cal_build(); break;
     default:         main_build(); break;
   }
 }
@@ -1894,6 +1923,7 @@ void screen_input(const ui_event_t *e) {
     case SCR_CAL_HUB: cal_hub_input(e); break;
     case SCR_PASS:   pass_input(e); break;
     case SCR_PASS_DONE: pass_done_input(e); break;
+    case SCR_FIRST_CAL: first_cal_input(e); break;
     default:         main_input(e); break;
   }
 }

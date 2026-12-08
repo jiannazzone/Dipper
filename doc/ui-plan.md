@@ -230,8 +230,10 @@ jog to skip), touch calibration (two corner targets, drawn in portrait like
 every other screen), then a check target; a tap more than 20 px off offers to
 line it up again. A jog push skips at any point and keeps the screen's
 default. Then the generator chip: Si5351, MS5351, SWC5351, or **CHECK FOR
-ME** (highlighted), which finds it (Decisions 7). Then the menu. The config is
-saved after the touch check and after the chip. Settings → Generator chip opens
+ME** (highlighted), which finds it (Decisions 7). Then an offer to calibrate,
+since nothing is yet: "Readings need a calibration to be right", [LATER]
+[**CALIBRATE ALL**], the every-band pass (Calibrate); either way, then the
+menu. The config is saved after the touch check and after the chip. Settings → Generator chip opens
 the same page.
 
 ## Visual system
