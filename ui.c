@@ -480,7 +480,8 @@ void ui_draw(void) {
   // A new sweep redraws only the screens that show it (the menu and the
   // other static screens stay as they are)
   if ((r & REDRAW_PLOT) && !screen_sweep_done()) r &= ~REDRAW_PLOT;
-  if (!(r & (REDRAW_CLRSCR | REDRAW_PLOT | REDRAW_FREQUENCY | REDRAW_CAL_STATUS)))
+  if (screen_battery_changed()) r |= REDRAW_BATTERY;
+  if (!(r & (REDRAW_CLRSCR | REDRAW_PLOT | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY)))
     return;
   dt_gfx_set_memory(&spi_buffer[UI_STRIP_ROWS * DT_LCD_W], UI_GFX_MEMORY);
   screen_build();

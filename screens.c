@@ -146,12 +146,22 @@ static void fmt_delta(char *s, int len, uint32_t d) {
   else plot_printf(s, len, "%d kHz", (int)((d + 500) / 1000));
 }
 
-static void draw_battery(int x, int y) {         // x, y: top left of a 22 x 11 icon
-  int mv = adc_vbat_read();
-  if (mv <= 0) return;                           // no battery reading on this board
+// The battery icon's state: bars 0-4, +8 when low; -1 no reading on this board
+static int battery_state(void) {
+  int mv = adc_vbat_read();                      // read every 5 s at most, cached between
+  if (mv <= 0) return -1;
   int bars = (mv - BATTERY_EMPTY_MV) * 4 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV) + 1;
   bars = bars < 0 ? 0 : bars > 4 ? 4 : bars;
-  bool low = mv < BATTERY_LOW_MV;
+  return bars | (mv < BATTERY_LOW_MV ? 8 : 0);
+}
+static int battery_shown = -1;                   // the state the screen on show drew
+
+static void draw_battery(int x, int y) {         // x, y: top left of a 22 x 11 icon
+  int st = battery_state();
+  battery_shown = st;
+  if (st < 0) return;                            // no battery reading on this board
+  int bars = st & 7;
+  bool low = st & 8;
   dt_color_t c = low ? C_HIGH : C_DIM;
   dt_frame(x, y, 19, 11, 1, c);
   dt_rect(x + 19, y + 3, 3, 5, c);
@@ -395,6 +405,7 @@ static void title_bar(const char *title) {
   dt_rect(0, 0, DT_W, TITLE_H, C_PANEL);
   if (!title) {                                    // the root: no way back, the name instead
     dt_text(12, 5, &dt_font_head, C_ACCENT, DT_LEFT, "Dipper");
+    draw_battery(DT_W - 28, (TITLE_H - 11) / 2);   // the root has no ?: the battery there
     return;
   }
   int16_t *xy = dt_points(3);
@@ -1929,6 +1940,11 @@ void screen_input(const ui_event_t *e) {
     default:         main_input(e); break;
   }
 }
+// The menu does not redraw on a sweep: redraw it when its battery icon would change
+bool screen_battery_changed(void) {
+  return screen == SCR_MENU && touch_target < 0 && battery_state() != battery_shown;
+}
+
 bool screen_sweep_done(void) {
   have_sweep = true;
   if (screen == SCR_SCAN && scan_at < scan_n) scan_sweep_done();   // asks for its own redraw
