@@ -9,6 +9,7 @@
 #else
 #include "nanovna.h"
 #endif
+#include <string.h>
 #include "screens.h"
 #include "bands.h"
 
@@ -45,6 +46,12 @@
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
+enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS };
+static uint8_t screen = SCR_MAIN;        // the screen on show
+static int  focus;                       // the highlighted tile or row
+static int  group;                       // band picker: BAND_HF ...
+static void go(uint8_t scr, int f);
+
 static bool have_sweep;                  // measured[] holds a finished sweep
 static int  dip;                         // lowest SWR point of the last frame
 static int  marker = -1;                 // marker point, -1: follow the dip
@@ -70,9 +77,9 @@ static int chart_x_freq(uint32_t f, uint32_t f0, uint32_t f1) {
   return CHART_X + (int)((float)(f - f0) * CHART_W / (float)(f1 - f0) + 0.5f);
 }
 
-// "14.06", "462.55", "1240": MHz with the zeros at the end dropped
+// "14.06", "5.3305", "1240": MHz with the zeros at the end dropped
 static void fmt_mhz_short(char *s, int len, uint32_t f) {
-  plot_printf(s, len, "%.3f", f / 1e6f);
+  plot_printf(s, len, "%.4f", f / 1e6f);
   char *e = s; while (*e) e++;
   while (e > s && e[-1] == '0') *--e = 0;
   if (e > s && (e[-1] == '.' || e[-1] == ',')) e[-1] = 0;   // config separator: ','
@@ -122,7 +129,7 @@ static void main_build(void) {
   if (!(cal_status & CALSTAT_APPLY)) {
     dt_rect(DT_W - 82, 5, 48, 15, C_OK);
     dt_text(DT_W - 58, 4, &dt_font_small, C_BG, DT_CENTER, "NO CAL");
-  } else if (cal_status & CALSTAT_INTERPOLATED)
+  } else if (cal_frequency0 != f0 || cal_frequency1 != f1)  // calibrated over another range
     dt_text(DT_W - 36, 4, &dt_font_small, C_OK, DT_RIGHT, "CAL ~");
   else
     dt_text(DT_W - 36, 4, &dt_font_small, C_GOOD, DT_RIGHT, "CAL OK");
@@ -249,9 +256,15 @@ static void main_build(void) {
   }
 }
 
+// The band picker, starting on the group of the band on show
+static void open_band_picker(void) {
+  const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+  go(SCR_GROUPS, b ? b->group : BAND_HF);
+}
+
 // Jog: the marker; push: the menu; hold: the marker back to the dip.
-// Tap the chart: the marker there. BAND, CAL and MENU open screens still to
-// come (#14, #16, the menu).
+// Tap the chart: the marker there. BAND or the band name: the band picker.
+// CAL and MENU open screens still to come (#16, the menu).
 static void main_input(const ui_event_t *e) {
   int n = sweep_points;
   switch (e->type) {
@@ -272,7 +285,8 @@ static void main_input(const ui_event_t *e) {
         marker = m < 0 ? 0 : m >= n ? n - 1 : m;
         break;
       }
-      return;                                       // keys and band name: the screens to come
+      if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(); return; }
+      return;                                       // CAL and MENU: the screens to come
     default:
       return;
   }
@@ -280,8 +294,165 @@ static void main_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
+// Band picker (#14): group tiles, then band tiles; picking a band sweeps it
+// with its saved calibration and goes back to the main screen
+//*******************************************************************************
+#define TITLE_H    32
+#define TILE_GAP    8
+#define TILE_W    ((DT_W - 3 * TILE_GAP) / 2)        // two columns
+#define GROUP_H   ((DT_H - TITLE_H - 3 * TILE_GAP) / 2)
+#define BAND_H     46
+#define BAND_GAP    6
+
+static const char *const group_name[4] = {"HF", "VHF", "UHF", "Other"};
+
+// Title bar: back chevron (tap it, or hold the jog), title
+static void title_bar(const char *title) {
+  dt_rect(0, 0, DT_W, TITLE_H, C_PANEL);
+  int16_t *xy = dt_points(3);
+  if (xy) {
+    xy[0] = 22; xy[1] = 9; xy[2] = 15; xy[3] = 16; xy[4] = 22; xy[5] = 23;
+    dt_polyline(xy, 3, 2, C_ACCENT);
+  }
+  dt_text(40, 7, &dt_font_bold, C_FG, DT_LEFT, title);
+}
+static bool title_back_hit(const ui_event_t *e) { return e->y < TITLE_H && e->x < 48; }
+
+static void tile(int x, int y, int w, int h, bool focused) {
+  dt_rect(x, y, w, h, C_KEY);
+  if (focused) dt_frame(x, y, w, h, 2, C_ACCENT);
+}
+
+// The table's bands in group g: their indices, n of them
+static int bands_in(int g, uint8_t *idx) {
+  int n = 0;
+  for (int i = 0; i < band_count; i++)
+    if (band_table[i].group == g) idx[n++] = i;
+  return n;
+}
+
+static void groups_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar("Band");
+  for (int g = 0; g < 4; g++) {
+    int x = TILE_GAP + (g % 2) * (TILE_W + TILE_GAP), y = TITLE_H + TILE_GAP + (g / 2) * (GROUP_H + TILE_GAP);
+    tile(x, y, TILE_W, GROUP_H, g == focus);
+    dt_text(x + 10, y + 12, &dt_font_head, C_FG, DT_LEFT, group_name[g]);
+    // Its bands, wrapped to the tile: "160m, 80m, 60m, ..."
+    uint8_t idx[16]; int n = bands_in(g, idx), ly = y + 38;
+    char line[40] = "";
+    for (int k = 0; k <= n; k++) {
+      char next[40];
+      if (k < n) plot_printf(next, sizeof next, line[0] ? "%s, %s" : "%s%s", line, band_table[idx[k]].name);
+      if (k == n || (line[0] && dt_text_width(&dt_font_small, next) > TILE_W - 20)) {
+        dt_text(x + 10, ly, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(line));
+        ly += 15;
+        if (k < n) plot_printf(next, sizeof next, "%s", band_table[idx[k]].name);
+      }
+      if (k < n) memcpy(line, next, sizeof line);
+    }
+  }
+}
+
+static void groups_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: { int f = focus + e->dir * e->steps; focus = f < 0 ? 0 : f > 3 ? 3 : f; break; }
+    case UI_EV_PUSH: group = focus; go(SCR_BANDS, -1); return;
+    case UI_EV_HOLD: go(SCR_MAIN, 0); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_MAIN, 0); return; }
+      for (int g = 0; g < 4; g++) {
+        int x = TILE_GAP + (g % 2) * (TILE_W + TILE_GAP), y = TITLE_H + TILE_GAP + (g / 2) * (GROUP_H + TILE_GAP);
+        if (e->x >= x && e->x < x + TILE_W && e->y >= y && e->y < y + GROUP_H) { group = g; go(SCR_BANDS, -1); return; }
+      }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void band_tile_pos(int k, int *x, int *y) {
+  *x = TILE_GAP + (k % 2) * (TILE_W + TILE_GAP);
+  *y = TITLE_H + TILE_GAP + (k / 2) * (BAND_H + BAND_GAP);
+}
+
+static void bands_build(void) {
+  char s[40], a[16], b[16];
+  uint8_t idx[16]; int n = bands_in(group, idx);
+  dt_gfx_begin(C_BG);
+  plot_printf(s, sizeof s, "%s bands", group_name[group]);
+  title_bar(dt_strdup(s));
+  for (int k = 0; k < n; k++) {
+    const band_t *bd = &band_table[idx[k]];
+    int x, y; band_tile_pos(k, &x, &y);
+    tile(x, y, TILE_W, BAND_H, k == focus);
+    uint32_t a0, z0; band_sweep(bd, &a0, &z0);
+    bool cal = caldata_find(a0, z0, true) >= 0;    // a calibration saved for this band
+    if (cal) dt_text(x + TILE_W - 8, y + 6, &dt_font_bold, C_GOOD, DT_RIGHT, "cal");
+    // A long name drops to the smaller bold to clear "cal"
+    bool fits = !cal || 10 + dt_text_width(&dt_font_head, bd->name) + 6 + dt_text_width(&dt_font_bold, "cal") + 8 <= TILE_W;
+    dt_text(x + 10, fits ? y + 4 : y + 7, fits ? &dt_font_head : &dt_font_bold, C_FG, DT_LEFT, bd->name);
+    fmt_mhz_short(a, sizeof a, bd->lo); fmt_mhz_short(b, sizeof b, bd->hi);
+    plot_printf(s, sizeof s, "%s" DT_S_ENDASH "%s", a, b);
+    dt_text(x + 10, y + 26, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+  }
+}
+
+static void pick_band(int k) {
+  uint8_t idx[16]; bands_in(group, idx);
+  uint32_t a, z; band_sweep(&band_table[idx[k]], &a, &z);
+  select_range(a, z);
+  have_sweep = false;                              // "Sweeping..." until the new sweep is in
+  marker = -1;
+  go(SCR_MAIN, 0);
+}
+
+static void bands_input(const ui_event_t *e) {
+  uint8_t idx[16]; int n = bands_in(group, idx);
+  switch (e->type) {
+    case UI_EV_STEP: { int f = focus + e->dir * e->steps; focus = f < 0 ? 0 : f >= n ? n - 1 : f; break; }
+    case UI_EV_PUSH: pick_band(focus); return;
+    case UI_EV_HOLD: go(SCR_GROUPS, group); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_GROUPS, group); return; }
+      for (int k = 0; k < n; k++) {
+        int x, y; band_tile_pos(k, &x, &y);
+        if (e->x >= x && e->x < x + TILE_W && e->y >= y && e->y < y + BAND_H) { pick_band(k); return; }
+      }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+//*******************************************************************************
 // The screen on show
 //*******************************************************************************
-void screen_build(void) { main_build(); }
-void screen_input(const ui_event_t *e) { main_input(e); }
+// Show screen scr with tile f highlighted (bands: -1 for the band on show)
+static void go(uint8_t scr, int f) {
+  if (scr == SCR_BANDS && f < 0) {
+    const band_t *on = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+    uint8_t idx[16]; int n = bands_in(group, idx);
+    f = 0;
+    for (int k = 0; k < n; k++) if (&band_table[idx[k]] == on) f = k;
+  }
+  screen = scr;
+  focus = f;
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+void screen_build(void) {
+  switch (screen) {
+    case SCR_GROUPS: groups_build(); break;
+    case SCR_BANDS:  bands_build(); break;
+    default:         main_build(); break;
+  }
+}
+void screen_input(const ui_event_t *e) {
+  switch (screen) {
+    case SCR_GROUPS: groups_input(e); break;
+    case SCR_BANDS:  bands_input(e); break;
+    default:         main_input(e); break;
+  }
+}
 void screen_sweep_done(void) { have_sweep = true; }
