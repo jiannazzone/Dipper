@@ -139,7 +139,7 @@ const char *info_about[]={
   "Version: " VERSION " ["\
   "p:"define_to_STR(SWEEP_POINTS_MAX)", "\
   "IF:"define_to_STR(FREQUENCY_IF_K)"k, "\
-  "ADC:"define_to_STR(AUDIO_ADC_FREQ_K1)"k, "\
+  "ADC:"define_to_STR(AUDIO_ADC_FREQ_K)"k, "\
   "Lcd:"define_to_STR(LCD_WIDTH)"x"define_to_STR(LCD_HEIGHT)\
   "]",  "Build Time: " __DATE__ " - " __TIME__,
 //  "Kernel: " CH_KERNEL_VERSION,

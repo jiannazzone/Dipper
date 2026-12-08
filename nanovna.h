@@ -22,25 +22,16 @@
 #include "ch.h"
 
 // Define LCD display driver and size
-#if defined(NANOVNA_F303)
-#define LCD_DRIVER_ST7796S
-#define LCD_480x320
-#else
 // Used auto detect from ILI9341 or ST7789
 #define LCD_DRIVER_ILI9341
 #define LCD_DRIVER_ST7789
 #define LCD_320x240
-#endif
 
 // Enable DMA mode for send data to LCD (Need enable HAL_USE_SPI in halconf.h)
 #define __USE_DISPLAY_DMA__
 // LCD or hardware allow change brightness, add menu item for this
-#if defined(NANOVNA_F303)
-#define __LCD_BRIGHTNESS__
-#else
 //#define __LCD_BRIGHTNESS__
-#endif
-// Use DAC (in H4 used for brightness used DAC, so need enable __LCD_BRIGHTNESS__ for it)
+// Use DAC
 //#define __VNA_ENABLE_DAC__
 // Allow enter to DFU from menu or command
 #define __DFU_SOFTWARE_MODE__
@@ -79,9 +70,6 @@
 // Use table for frequency list (if disabled use real time calc)
 //#define __USE_FREQ_TABLE__
 // Enable DSP instruction (support only by Cortex M4 and higher)
-#ifdef ARM_MATH_CM4
-#define __USE_DSP__
-#endif
 // Add measure module option (allow made some measure calculations on data)
 #define __VNA_MEASURE_MODULE__
 // Add Z normalization feature
@@ -117,29 +105,6 @@
 /*
  * Hardware depends options for VNA
  */
-#if defined(NANOVNA_F303)
-// Define ADC sample rate in kilobyte (can be 48k, 96k, 192k, 384k)
-//#define AUDIO_ADC_FREQ_K        768
-//#define AUDIO_ADC_FREQ_K        384
-#define AUDIO_ADC_FREQ_K        192
-//#define AUDIO_ADC_FREQ_K        96
-//#define AUDIO_ADC_FREQ_K        48
-
-// Define sample count for one step measure
-#define AUDIO_SAMPLES_COUNT   (48)
-//#define AUDIO_SAMPLES_COUNT   (96)
-//#define AUDIO_SAMPLES_COUNT   (192)
-
-// Frequency offset, depend from AUDIO_ADC_FREQ settings (need aligned table)
-// Use real time build table (undef for use constant, see comments)
-// Constant tables build only for AUDIO_SAMPLES_COUNT = 48
-#define USE_VARIABLE_OFFSET
-
-// Maximum sweep point count (limit by flash and RAM size)
-#define SWEEP_POINTS_MAX         401
-
-#define AUDIO_ADC_FREQ_K1        384
-#else
 //#define AUDIO_ADC_FREQ_K        768
 //#define AUDIO_ADC_FREQ_K        384
 #define AUDIO_ADC_FREQ_K        192
@@ -158,14 +123,8 @@
 
 // Maximum sweep point count (limit by flash and RAM size)
 #define SWEEP_POINTS_MAX         101
-#endif
 // Minimum sweep point count
 #define SWEEP_POINTS_MIN         21
-
-// Dirty hack for H4 ADC speed in version screen (Need for correct work NanoVNA-App)
-#ifndef AUDIO_ADC_FREQ_K1
-#define AUDIO_ADC_FREQ_K1        AUDIO_ADC_FREQ_K
-#endif
 
 /*
  * main.c
@@ -387,17 +346,6 @@ extern const char *info_about[];
  */
 // Enable si5351 timing command, used for debug align times
 //#define ENABLE_SI5351_TIMINGS
-#if defined(NANOVNA_F303)
-// Generator ready delays, values in us
-#define DELAY_BAND_1_2           US2ST( 100)   // Delay for bands 1-2
-#define DELAY_BAND_3_4           US2ST( 120)   // Delay for bands 3-4
-#define DELAY_BANDCHANGE         US2ST(2000)   // Band changes need set additional delay after reset PLL
-#define DELAY_CHANNEL_CHANGE     US2ST( 100)   // Switch channel delay
-#define DELAY_SWEEP_START        US2ST(2000)   // Delay at sweep start
-// Delay after set new PLL values in ms, and send reset
-#define DELAY_RESET_PLL_BEFORE            0    //    0 (0 for disabled)
-#define DELAY_RESET_PLL_AFTER          4000    // 4000 (0 for disabled)
-#else
 // Generator ready delays, values in us
 #define DELAY_BAND_1_2           US2ST( 100)   // 0 Delay for bands 1-2
 #define DELAY_BAND_3_4           US2ST( 140)   // 1 Delay for bands 3-4
@@ -407,7 +355,6 @@ extern const char *info_about[];
 // Delay after before/after set new PLL values in ms
 #define DELAY_RESET_PLL_BEFORE            0    // 5    0 (0 for disabled)
 #define DELAY_RESET_PLL_AFTER          4000    // 6 4000 (0 for disabled)
-#endif
 
 /*
  * dsp.c
@@ -489,7 +436,6 @@ void tlv320aic3204_write_reg(uint8_t page, uint8_t reg, uint8_t data);
  * plot.c
  */
 // LCD display size settings
-#ifdef LCD_320x240 // 320x240 display plot definitions
 #define LCD_WIDTH                   320
 #define LCD_HEIGHT                  240
 
@@ -542,62 +488,7 @@ void tlv320aic3204_write_reg(uint8_t page, uint8_t reg, uint8_t data);
 #define FREQUENCIES_XPOS2           (LCD_WIDTH - sFONT_STR_WIDTH(23))
 #define FREQUENCIES_XPOS3           (LCD_WIDTH/2 + OFFSETX - sFONT_STR_WIDTH(16) / 2)
 #define FREQUENCIES_YPOS            (AREA_HEIGHT_NORMAL)
-#endif // end 320x240 display plot definitions
 
-#ifdef LCD_480x320 // 480x320 display definitions
-#define LCD_WIDTH                   480
-#define LCD_HEIGHT                  320
-
-// Define maximum distance in pixel for pickup marker (can be bigger for big displays)
-#define MARKER_PICKUP_DISTANCE       30
-// Used marker image settings
-#define _USE_MARKER_SET_              2
-// Used font settings
-#define _USE_FONT_                    2
-#define _USE_SMALL_FONT_              2
-
-// Plot area size settings
-// Offset of plot area (size of additional info at left side)
-#define OFFSETX                      15
-#define OFFSETY                       0
-
-// Grid count, must divide
-//#define NGRIDY                     10
-#define NGRIDY                        8
-
-// Plot area WIDTH better be n*(POINTS_COUNT-1)
-#define WIDTH                       455
-// Plot area HEIGHT = NGRIDY * GRIDY
-#define HEIGHT                      304
-
-// GRIDX calculated depends from frequency span
-// GRIDY depend from HEIGHT and NGRIDY, must be integer
-#define GRIDY                       (HEIGHT / NGRIDY)
-
-// Need for reference marker draw
-#define CELLOFFSETX                   5
-#define AREA_WIDTH_NORMAL           (CELLOFFSETX + WIDTH  + 1 + 4)
-#define AREA_HEIGHT_NORMAL          (              HEIGHT + 1)
-
-// Smith/polar chart
-#define P_CENTER_X                  (CELLOFFSETX + WIDTH/2)
-#define P_CENTER_Y                  (HEIGHT/2)
-#define P_RADIUS                    (HEIGHT/2)
-
-// Other settings (battery/calibration/frequency text position)
-// Battery icon position
-#define BATTERY_ICON_POSX             3
-#define BATTERY_ICON_POSY             2
-
-// Calibration text coordinates
-#define CALIBRATION_INFO_POSX         0
-#define CALIBRATION_INFO_POSY       100
-
-#define FREQUENCIES_XPOS1           OFFSETX
-#define FREQUENCIES_XPOS2           (LCD_WIDTH - sFONT_STR_WIDTH(22))
-#define FREQUENCIES_XPOS3           (LCD_WIDTH/2 + OFFSETX - sFONT_STR_WIDTH(14) / 2)
-#define FREQUENCIES_YPOS            (AREA_HEIGHT_NORMAL + 2)
-#endif // end 480x320 display plot definitions
 
 // UI size defines
 // Text offset in menu
@@ -1121,7 +1012,6 @@ void marker_search_dir(int16_t from, int16_t dir);
 #endif
 
 // Custom display driver panel definitions for ILI9341
-#if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
 // LCD touch settings
 #define DEFAULT_TOUCH_CONFIG {530, 795, 3460, 3350}    // 2.8 inch LCD panel
 // Define LCD pixel format (8 or 16 bit)
@@ -1131,20 +1021,6 @@ void marker_search_dir(int16_t from, int16_t dir);
 #define DEFAULT_BRIGHTNESS  70
 // Data size for one pixel data read from display in bytes
 #define LCD_RX_PIXEL_SIZE  3
-#endif
-
-// Custom display driver panel definitions for ST7796S
-#ifdef LCD_DRIVER_ST7796S
-// LCD touch settings
-#define DEFAULT_TOUCH_CONFIG {380, 665, 3600, 3450 }  // 4.0 inch LCD panel
-// Define LCD pixel format (8 or 16 bit)
-//#define LCD_8BIT_MODE
-#define LCD_16BIT_MODE
-// Default LCD brightness if display support it
-#define DEFAULT_BRIGHTNESS  70
-// Data size for one pixel data read from display in bytes
-#define LCD_RX_PIXEL_SIZE  2
-#endif
 
 // For 8 bit color displays pixel data definitions
 #ifdef LCD_8BIT_MODE

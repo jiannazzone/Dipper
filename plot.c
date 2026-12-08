@@ -1245,18 +1245,12 @@ static const struct {uint16_t x, y;} marker_pos[MARKERS_MAX] = {
   { 1 +             CELLOFFSETX, 1 + 3*FONT_STR_HEIGHT}, { 1 + (WIDTH/2) + CELLOFFSETX, 1 + 3*FONT_STR_HEIGHT},
 };
 
-#ifdef LCD_320x240
  #if _USE_FONT_ < 1
   #define MARKER_FREQ       "%.6q" S_Hz
  #else
   #define MARKER_FREQ       "%.3q" S_Hz
  #endif
  #define MARKER_FREQ_SIZE        67
-#endif
-#ifdef LCD_480x320
- #define MARKER_FREQ         "%q" S_Hz
- #define MARKER_FREQ_SIZE       116
-#endif
 
 static void cell_draw_marker_info(int x0, int y0) {
   int t, mk, xpos, ypos;

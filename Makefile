@@ -3,20 +3,9 @@
 # NOTE: Can be overridden externally.
 #
 
-#Build target
-ifeq ($(TARGET),)
-  TARGET = F072
-endif
-#TARGET=F303
-
 # Compiler options here.
 ifeq ($(USE_OPT),)
- ifeq ($(TARGET),F303)
 USE_OPT = -O2 -fno-inline-small-functions -ggdb -fomit-frame-pointer -falign-functions=16 --specs=nano.specs -fstack-usage -std=c11
-#USE_OPT+=-fstack-protector-strong
- else
-USE_OPT = -O2 -fno-inline-small-functions -ggdb -fomit-frame-pointer -falign-functions=16 --specs=nano.specs -fstack-usage -std=c11
- endif
 endif
 # additional options, use math optimisations
 USE_OPT+= -ffast-math -fsingle-precision-constant
@@ -77,9 +66,6 @@ endif
 ##############################################################################
 # Architecture or project specific options
 #
-ifeq ($(TARGET),F303)
-  USE_FPU = hard
-endif
 
 # Stack size to be allocated to the Cortex-M process stack. This stack is
 # the stack used by the main() thread.
@@ -100,11 +86,7 @@ endif
 #
 
 # Define project name here
-ifeq ($(TARGET),F303)
-  PROJECT = H4
-else
-  PROJECT = Dipper-H
-endif
+PROJECT = Dipper-H
 
 # Imported source files and paths
 #CHIBIOS = ../ChibiOS-RT
@@ -112,37 +94,22 @@ CHIBIOS = ChibiOS
 PROJ = .
 # Startup files.
 # HAL-OSAL files (optional).
-ifeq ($(TARGET),F303)
- include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/startup_stm32f3xx.mk
- include $(CHIBIOS)/os/hal/hal.mk
- include $(CHIBIOS)/os/hal/ports/STM32/STM32F3xx/platform.mk
- include NANOVNA_STM32_F303/board.mk
-else
- include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/startup_stm32f0xx.mk
- include $(CHIBIOS)/os/hal/hal.mk
- include $(CHIBIOS)/os/hal/ports/STM32/STM32F0xx/platform.mk
- include NANOVNA_STM32_F072/board.mk
-endif
+include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/startup_stm32f0xx.mk
+include $(CHIBIOS)/os/hal/hal.mk
+include $(CHIBIOS)/os/hal/ports/STM32/STM32F0xx/platform.mk
+include NANOVNA_STM32_F072/board.mk
 
 include $(CHIBIOS)/os/hal/osal/rt/osal.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
-ifeq ($(TARGET),F303)
-include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v7m.mk
-else
 include $(CHIBIOS)/os/common/ports/ARMCMx/compilers/GCC/mk/port_v6m.mk
-endif
 # Other files (optional).
 #include $(CHIBIOS)/test/rt/test.mk
 include $(CHIBIOS)/os/hal/lib/streams/streams.mk
 #include $(CHIBIOS)/os/various/shell/shell.mk
 
 # Define linker script file here
-ifeq ($(TARGET),F303)
- LDSCRIPT= NANOVNA_STM32_F303/STM32F303xC.ld
-else
- LDSCRIPT= NANOVNA_STM32_F072/STM32F072xB.ld
-endif
+LDSCRIPT= NANOVNA_STM32_F072/STM32F072xB.ld
 
 # C sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
@@ -203,11 +170,7 @@ INCDIR = $(STARTUPINC) $(KERNINC) $(PORTINC) $(OSALINC) \
 # Compiler settings
 #
 
-ifeq ($(TARGET),F303)
- MCU  = cortex-m4
-else
- MCU  = cortex-m0
-endif
+MCU  = cortex-m0
 
 #TRGT = arm-elf-
 TRGT = arm-none-eabi-
@@ -248,11 +211,7 @@ CPPWARN = -Wall -Wextra -Wundef
 #
 
 # List all user C define here, like -D_DEBUG=1
-ifeq ($(TARGET),F303)
- UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303
-else
- UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
-endif
+UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\"
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
@@ -285,10 +244,6 @@ dfu:
 	-@printf "reset dfu\r" >/dev/cu.usbmodem401
 
 TAGS: Makefile
-ifeq ($(TARGET),F303)
-	@etags *.[ch] NANOVNA_STM32_F303/*.[ch] $(shell find ChibiOS/os/hal/ports/STM32/STM32F3xx ChibiOS/os -name \*.\[ch\] -print) 
-else
-	@etags *.[ch] NANOVNA_STM32_F072/*.[ch] $(shell find ChibiOS/os/hal/ports/STM32/STM32F0xx ChibiOS/os -name \*.\[ch\] -print) 
-endif
+	@etags *.[ch] NANOVNA_STM32_F072/*.[ch] $(shell find ChibiOS/os/hal/ports/STM32/STM32F0xx ChibiOS/os -name \*.\[ch\] -print)
 	@ls -l TAGS
 
