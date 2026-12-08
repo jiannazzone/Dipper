@@ -49,7 +49,7 @@
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE };
-static uint8_t screen = SCR_MAIN;        // the screen on show
+static uint8_t screen = SCR_GROUPS;      // the screen on show: power up into the band menu
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
 static void go(uint8_t scr, int f);

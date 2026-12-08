@@ -14,8 +14,9 @@ ladder.
 
 ## Principles
 
-1. **Power on and you are measuring.** Dipper boots into the main SWR screen,
-   sweeping the last band used. Everything else is one step away from it.
+1. **Power on and pick a band.** Dipper boots into the band menu; picking a
+   band sweeps it, with its calibration, on the main SWR screen. Everything
+   else is one step away from that screen.
 2. **One answer first.** The biggest thing on the screen is the SWR, with a
    word that says what it means (GOOD, OK, HIGH, VERY HIGH). Details come
    after.
@@ -64,15 +65,19 @@ The same rules on every screen, so nothing has to be learned twice.
 ```
 first boot ──> touch calibration ──> generator chip ──┐
                                                        v
-                 ┌──────────── MAIN SWR SCREEN <──────────── power on
-                 │   BAND        CAL         MENU (jog push)
-                 v     │           │           │
-          band groups  │      calibrate    ┌───┴──────────────────────┐
-          HF VHF UHF   │      OPEN SHORT   │ Band  Calibrate  Tune    │
-          Other Custom │      LOAD, saved  │ All-HF scan  Settings    │
-                 │     │                   │ Help                     │
-                 v     v                   └──────────────────────────┘
-               band tiles / custom range ──> back to MAIN on the new band
+power on ─────────────────────────────────────> band groups <───────────┐
+                                                HF VHF UHF              │
+                                                Other Custom            │
+                                                       │                │
+                                                       v                │
+                                   band tiles / custom range            │
+                                                       │                │
+                                                       v                │
+                                              MAIN SWR SCREEN           │
+                                     BAND ──────────────────────────────┘
+                                     CAL ──> calibrate: OPEN SHORT LOAD, saved
+                                     MENU (jog push) ──> Band  Calibrate  Tune
+                                                         All-HF scan  Settings  Help
 ```
 
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
@@ -105,6 +110,8 @@ States to design for:
 
 ### Band picker ([#14](https://github.com/jiannazzone/Dipper/issues/14)) and custom range ([#15](https://github.com/jiannazzone/Dipper/issues/15))
 
+- Dipper powers up here, on the group tiles. Back (the chevron or a held jog)
+  goes to the main screen on the range swept before.
 - Four group tiles (HF, VHF, UHF, Other), then a band tile grid, two columns.
 - Each band tile shows its name, range and "cal" when a calibration is saved
   for it.
@@ -150,7 +157,7 @@ explains the dip, the marker and the keys.
 
 No saved Dipper config: touch calibration (two corner targets, then a check
 target), skippable with a jog push; then the generator chip, with "Not sure?
-Keep the default" (or detected, see Decisions); then the main screen. The
+Keep the default" (or detected, see Decisions); then the band menu. The
 config is saved straight away.
 
 ## Visual system
@@ -232,6 +239,11 @@ these can come back later as a Menu item if people ask.
    ([#11](https://github.com/jiannazzone/Dipper/issues/11)). Until then
    first boot asks.
 
+8. **Power up into the band menu,** not straight into a sweep of the last
+   band. Someone handed the analyzer picks what they are checking before
+   seeing a number, and nothing needs to remember the last band through a
+   flat coin cell. (Replaces "power up sweeping the last band used", #19.)
+
 ### Still open
 
 - **Default generator chip.** DipStick-H's README says most new H units have
@@ -250,7 +262,7 @@ these can come back later as a Menu item if people ask.
 | Calibration wizard | [#16](https://github.com/jiannazzone/Dipper/issues/16) |
 | All-HF scan | [#17](https://github.com/jiannazzone/Dipper/issues/17) |
 | Settings, themes | [#18](https://github.com/jiannazzone/Dipper/issues/18) |
-| Power up on the last band | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
+| Power up into the band menu | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
 | First boot | [#20](https://github.com/jiannazzone/Dipper/issues/20) |
 | Tune mode | [#28](https://github.com/jiannazzone/Dipper/issues/28) |
 | Help pages | [#29](https://github.com/jiannazzone/Dipper/issues/29) |
