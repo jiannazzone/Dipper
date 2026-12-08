@@ -127,7 +127,7 @@ CSRC = $(STARTUPSRC) \
        fonts/Font6x10.c \
        usbcfg.c \
        gfx/dt_gfx.c gfx/dt_fonts.c \
-       main.c common.c si5351.c tlv320aic3204.c dsp.c ui.c screens.c bands.c lcd.c data_storage.c hardware.c vna_math.c
+       main.c common.c si5351.c tlv320aic3204.c dsp.c ui.c screens.c bands.c cal_check.c lcd.c data_storage.c hardware.c vna_math.c
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
@@ -248,13 +248,15 @@ test:
 	@mkdir -p build/host
 	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_store_test tools/sim/cal_store_test.c -lm
 	build/host/cal_store_test
+	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_check_test tools/sim/cal_check_test.c cal_check.c -lm
+	build/host/cal_check_test
 
 # PC simulator: Dipper's screens drawn through dt_gfx, saved as build/sim/*.png
 sim:
 	@tools/sim/check-env.sh
 	@mkdir -p build/host build/sim
 	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -DDIPPER_SIM -DDT_GFX_PEAKS -Itools/sim -Igfx -I. \
-	  -o build/host/sim tools/sim/sim.c screens.c bands.c gfx/dt_gfx.c gfx/dt_fonts.c -lm
+	  -o build/host/sim tools/sim/sim.c screens.c bands.c cal_check.c gfx/dt_gfx.c gfx/dt_fonts.c -lm
 	build/host/sim build/sim
 
 .PHONY: test sim
