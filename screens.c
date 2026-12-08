@@ -73,7 +73,7 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
-       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX, SCR_SCAN_PROMPT };
+       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX, SCR_SCAN_PROMPT, SCR_TUNE };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -306,7 +306,7 @@ static void main_build(void) {
 static void open_cal(void);
 
 // The menu's rows (the root: Dipper powers up here)
-enum { MENU_SWR, MENU_BAND, MENU_SCAN, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
+enum { MENU_SWR, MENU_BAND, MENU_TUNE, MENU_SCAN, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
 
 // The band picker, starting on the group of the band on show; back goes to from
 static void open_band_picker(uint8_t from) {
@@ -702,13 +702,14 @@ static void cal_done_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
-// Menu: the root, where Dipper powers up (doc/ui-plan.md). Tune joins it
-// with #28.
+// Menu: the root, where Dipper powers up (doc/ui-plan.md).
 //*******************************************************************************
 #define ROW_H 48
 static void open_scan(void);
-static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "All-HF scan", "Settings", "Help"};
-static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "best SWR in every HF band",
+static void open_tune(void);
+static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "Tune", "All-HF scan", "Settings", "Help"};
+static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "one frequency, live",
+                                                  "best SWR in every HF band",
                                                   "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch",
                                                   "a page for each screen"};
 
@@ -739,6 +740,7 @@ static void menu_choose(int r) {
   switch (r) {
     case MENU_SWR:        go(SCR_MAIN, 0); break;
     case MENU_BAND:       open_band_picker(SCR_MENU); break;
+    case MENU_TUNE:       open_tune(); break;
     case MENU_SCAN:       open_scan(); break;
     case MENU_SETTINGS:   go(SCR_SETTINGS, 0); break;
     case MENU_HELP:       go(SCR_HELP_INDEX, 0); break;
@@ -1253,13 +1255,167 @@ void screen_init(bool first_boot) {
 }
 
 //*******************************************************************************
+// Tune (#28): one frequency, live, for adjusting a tuner, a whip or a matching
+// network. Stays inside the sweep it was opened on, so its calibration holds.
+//*******************************************************************************
+#define TUNE_POINTS 11                   // measured at the one frequency, averaged
+static const uint32_t tune_steps[3] = {1000, 10000, 100000};
+static freq_t  tune_f, tune_lo, tune_hi; // the frequency, and the sweep it may move within
+static uint16_t tune_points_was;         // the sweep's points, for when Tune closes
+static int     tune_step = 1;            // index into tune_steps
+static bool    tune_have;                // a reading at tune_f is in
+static float   tune_gr, tune_gi;         // its S11 (as measured, 50 ohm), averaged
+static float   tune_best = 999.0f;       // the lowest SWR since Tune opened, and where
+static freq_t  tune_best_f;
+static const band_t *tune_band;
+static bool    tune_all_hf;              // opened on the All HF range
+
+static void open_tune(void) {
+  tune_lo = getFrequency(0); tune_hi = getFrequency(sweep_points - 1);
+  tune_points_was = sweep_points;
+  tune_band = band_of_sweep(tune_lo, tune_hi);
+  tune_all_hf = sweep_is_all_hf();
+  freq_t c = tune_band ? tune_band->lo + (tune_band->hi - tune_band->lo) / 2 : tune_lo + (tune_hi - tune_lo) / 2;
+  tune_f = (c + 500) / 1000 * 1000;                  // whole kHz
+  tune_step = 1; tune_have = false; tune_best = 999.0f;
+  set_cw(tune_f, TUNE_POINTS);
+  go(SCR_TUNE, 0);
+}
+
+static void tune_close(void) {                      // the band's own sweep back
+  set_cw(tune_lo, tune_points_was);                 // its points first: select_range keeps them
+  select_range(tune_lo, tune_hi);                   // if no calibration slot brings its own
+  have_sweep = false;
+  go(SCR_MENU, MENU_TUNE);
+}
+
+static void tune_move(int dir, int steps) {
+  int64_t f = (int64_t)tune_f + (int64_t)dir * steps * tune_steps[tune_step];
+  if (f < tune_lo) f = tune_lo;
+  if (f > tune_hi) f = tune_hi;
+  if ((freq_t)f == tune_f) return;
+  tune_f = (freq_t)f;
+  set_cw(tune_f, TUNE_POINTS);
+}
+
+// A sweep at tune_f is in: average it, keep the best
+static void tune_sweep_done(void) {
+  float re = 0, im = 0;
+  int n = sweep_points;
+  for (int i = 0; i < n; i++) { re += measured[0][i][0]; im += measured[0][i][1]; }
+  tune_gr = re / n; tune_gi = im / n;
+  tune_have = true;
+  float w = 0;
+  for (int i = 0; i < n; i++) w += swr_at(i);       // its SWR, at the reference impedance in Settings
+  w /= n;
+  if (w < tune_best) { tune_best = w; tune_best_f = tune_f; }
+}
+
+static int tune_meter_x(float swr) {                // the meter: 1 at the left, 3 and over at the right
+  if (swr > 3.0f) swr = 3.0f;
+  return 20 + (int)((swr - 1.0f) / 2.0f * 200.0f + 0.5f);
+}
+
+static void tune_build(void) {
+  char s[48], a[24];
+  dt_gfx_begin(C_BG);
+  plot_printf(s, sizeof s, "Tune: %s", tune_band ? tune_band->name : tune_all_hf ? "All HF" : "Custom");
+  title_bar(dt_strdup(s));
+
+  // Frequency, step, calibration
+  fmt_mhz(a, sizeof a, tune_f);
+  dt_text(12, 38, &dt_font_title, C_FG, DT_LEFT, dt_strdup(a));
+  plot_printf(s, sizeof s, "step %d kHz", (int)(tune_steps[tune_step] / 1000));
+  dt_text(12, 66, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+  if (!(cal_status & CALSTAT_APPLY)) {
+    dt_rect(DT_W - 60, 44, 48, 15, C_OK);
+    dt_text(DT_W - 36, 43, &dt_font_small, C_BG, DT_CENTER, "NO CAL");
+  } else if (cal_frequency0 != tune_lo || cal_frequency1 != tune_hi)
+    dt_text(DT_W - 12, 43, &dt_font_small, C_OK, DT_RIGHT, "CAL ~");
+  else
+    dt_text(DT_W - 12, 43, &dt_font_small, C_GOOD, DT_RIGHT, "CAL OK");
+
+  if (!tune_have) {
+    dt_text(12, 100, &dt_font_head, C_FG, DT_LEFT, "Measuring" DT_S_ELLIPSIS);
+  } else {
+    // SWR, at the reference impedance in Settings
+    float w = 0;
+    for (int i = 0; i < sweep_points; i++) w += swr_at(i);
+    w /= sweep_points;
+    if (w > 10.0f) dt_text(8, 80, &dt_font_huge, C_FG, DT_LEFT, ">10");
+    else { plot_printf(s, sizeof s, "%.2f", w); dt_text(8, 80, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
+    const char *word = w <= 1.5f ? "GOOD" : w <= 2.0f ? "OK" : w <= 3.0f ? "HIGH" : "VERY HIGH";
+    dt_color_t qc = w <= 1.5f ? C_GOOD : w <= 2.0f ? C_OK : C_HIGH;
+    dt_text(DT_W - 12, 98, &dt_font_head, qc, DT_RIGHT, word);
+
+    // Meter: now, and the best since Tune opened
+    dt_rect(20, 148, 200, 8, C_KEY);
+    dt_rect(20, 148, tune_meter_x(w) - 20 > 2 ? tune_meter_x(w) - 20 : 2, 8, qc);
+    dt_vline(tune_meter_x(tune_best), 143, 18, 2, C_FG);
+    dt_text(20, 127, &dt_font_small, C_DIM, DT_CENTER, "1");
+    dt_text(220, 127, &dt_font_small, C_DIM, DT_CENTER, "3+");
+    fmt_mhz(a, sizeof a, tune_best_f);
+    plot_printf(s, sizeof s, "best %.2f at %s", tune_best > 10.0f ? 10.0f : tune_best, a);
+    dt_text(DT_W / 2, 163, &dt_font_small, C_DIM, DT_CENTER, dt_strdup(s));
+
+    // Details: R + jX, |Z|, series L or C, return loss
+    float gr = tune_gr, gi = tune_gi, den = (1.0f - gr) * (1.0f - gr) + gi * gi;
+    float R = den > 1e-6f ? Z0 * (1.0f - gr * gr - gi * gi) / den : 1e6f;
+    float X = den > 1e-6f ? Z0 * 2.0f * gi / den : 0.0f;
+    static const char *const label[4] = {"R + jX", "|Z|", NULL, "Return loss"};
+    const char *lc = X > 0.5f ? "Series L" : X < -0.5f ? "Series C" : "Reactance";
+    for (int r = 0; r < 4; r++) dt_text(12, 186 + r * 20, &dt_font_body, C_DIM, DT_LEFT, label[r] ? label[r] : lc);
+    if (R > 9999.0f || R < -9999.0f || X > 9999.0f || X < -9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM);
+    else plot_printf(s, sizeof s, "%.1f %s j%.1f " DT_S_OHM, R, X < 0 ? DT_S_MINUS : "+", X < 0 ? -X : X);
+    dt_text(DT_W - 12, 186, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    float z = vna_sqrtf(R * R + X * X);
+    if (z > 9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM); else plot_printf(s, sizeof s, "%.1f " DT_S_OHM, z);
+    dt_text(DT_W - 12, 206, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    float wr = 2.0f * 3.14159265f * (float)tune_f;
+    if (X > 0.5f) plot_printf(s, sizeof s, "%.3f " DT_S_MICRO "H", X / wr * 1e6f);
+    else if (X < -0.5f) plot_printf(s, sizeof s, "%.1f pF", 1e12f / (wr * -X));
+    else plot_printf(s, sizeof s, "none (X under 0.5 " DT_S_OHM ")");
+    dt_text(DT_W - 12, 226, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    float g2 = 0;
+    { float r2, i2; for (int i = 0; i < sweep_points; i++) { gamma_at(i, &r2, &i2); g2 += r2 * r2 + i2 * i2; } g2 /= sweep_points; }
+    if (g2 < 1e-6f) plot_printf(s, sizeof s, "over 60 dB"); else plot_printf(s, sizeof s, "%.1f dB", -vna_log10f_x_10(g2));
+    dt_text(DT_W - 12, 246, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+  }
+
+  // Keys: - STEP +
+  static const char *const key[3] = {DT_S_MINUS, "STEP", "+"};
+  for (int k = 0; k < 3; k++) {
+    int kx = k * 81, kw = k == 2 ? DT_W - kx : 79;
+    dt_rect(kx, KEYS_Y, kw, KEYS_H, C_KEY);
+    dt_text(kx + kw / 2, KEYS_Y + (k == 1 ? 13 : 9), k == 1 ? &dt_font_bold : &dt_font_head, C_FG, DT_CENTER, key[k]);
+  }
+}
+
+static void tune_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: tune_move(e->dir, e->steps); break;
+    case UI_EV_PUSH: tune_step = (tune_step + 1) % 3; break;
+    case UI_EV_HOLD: tune_close(); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { tune_close(); return; }
+      if (e->y < KEYS_Y) return;
+      if (e->x < 80) tune_move(-1, 1);
+      else if (e->x < 160) tune_step = (tune_step + 1) % 3;
+      else tune_move(1, 1);
+      break;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+//*******************************************************************************
 // Help (#29): a few lines per screen, from the ? on its title bar, and all of
 // them from Menu, Help. The main screen has no title bar: its page is in the
 // list. Edit the texts here; make sim fails a page that runs off the screen.
 //*******************************************************************************
-enum { HELP_MAIN, HELP_MENU, HELP_BAND, HELP_CAL, HELP_SCAN, HELP_SETTINGS, HELP_TOPICS };
+enum { HELP_MAIN, HELP_MENU, HELP_BAND, HELP_CAL, HELP_TUNE, HELP_SCAN, HELP_SETTINGS, HELP_TOPICS };
 static const char *const help_title[HELP_TOPICS] = {
-  "The SWR screen", "The menu", "Picking a band", "Calibrating", "All-HF scan", "Settings"};
+  "The SWR screen", "The menu", "Picking a band", "Calibrating", "Tune", "All-HF scan", "Settings"};
 static const char *const help_text[HELP_TOPICS] = {
   // HELP_MAIN
   "Big number: SWR at the point of best match\n\n"
@@ -1271,6 +1427,7 @@ static const char *const help_text[HELP_TOPICS] = {
   // HELP_MENU
   "SWR: back to your last band\n\n"
   "Band: pick another\n\n"
+  "Tune: one frequency, live\n\n"
   "All-HF scan: best SWR on every HF band\n\n"
   "Hold the jog anywhere else to go back.",
   // HELP_BAND
@@ -1283,6 +1440,12 @@ static const char *const help_text[HELP_TOPICS] = {
   "Saved for this band (All HF: every HF band without its own); loads by itself.\n\n"
   "Wrong part? Check PORT 1.\n\n"
   "Hold: stop, keep the old calibration.",
+  // HELP_TUNE
+  "One frequency, live: for a tuner, a whip or a matching network.\n\n"
+  "Jog or " DT_S_MINUS " / +: change the frequency\n\n"
+  "Push or STEP: 1, 10, 100 kHz steps\n\n"
+  "The tick on the meter: the best SWR since Tune opened\n\n"
+  "Series L or C: what the antenna's reactance looks like",
   // HELP_SCAN
   "Best SWR on each HF band.\n\n"
   "Tap a band to open it.\n\n"
@@ -1294,6 +1457,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Touch calibration: push to skip.",
 };
 
+#define HELP_ROW_H ((DT_H - TITLE_H) / HELP_TOPICS)   // 41 px for seven: as close to 44 as they fit
 static int help_topic;                   // the page on show
 static uint8_t help_from;                // the screen it was opened from, and its focus
 static int help_from_focus;
@@ -1302,6 +1466,7 @@ static int help_for(uint8_t scr) {
   switch (scr) {
     case SCR_GROUPS: case SCR_BANDS: return HELP_BAND;
     case SCR_CAL:                    return HELP_CAL;
+    case SCR_TUNE:                   return HELP_TUNE;
     case SCR_SCAN: case SCR_SCAN_PROMPT: return HELP_SCAN;
     case SCR_SETTINGS:               return HELP_SETTINGS;
     case SCR_CHIP: case SCR_GEN_CHECK:                     // Settings' pages; none at first boot
@@ -1337,10 +1502,10 @@ static void help_index_build(void) {
   dt_gfx_begin(C_BG);
   title_bar("Help");
   for (int r = 0; r < HELP_TOPICS; r++) {
-    int y = TITLE_H + r * 44;
-    if (r == focus) { dt_rect(0, y, DT_W, 44, C_SEL); dt_rect(0, y, 3, 44, C_ACCENT); }
-    dt_text(14, y + 11, &dt_font_head, C_FG, DT_LEFT, help_title[r]);
-    dt_hline(0, y + 43, DT_W, 1, C_PANEL);
+    int y = TITLE_H + r * HELP_ROW_H;
+    if (r == focus) { dt_rect(0, y, DT_W, HELP_ROW_H, C_SEL); dt_rect(0, y, 3, HELP_ROW_H, C_ACCENT); }
+    dt_text(14, y + (HELP_ROW_H - 21) / 2, &dt_font_head, C_FG, DT_LEFT, help_title[r]);
+    dt_hline(0, y + HELP_ROW_H - 1, DT_W, 1, C_PANEL);
   }
 }
 
@@ -1351,7 +1516,7 @@ static void help_index_input(const ui_event_t *e) {
     case UI_EV_HOLD: go(SCR_MENU, MENU_HELP); return;
     case UI_EV_TAP:
       if (title_back_hit(e)) { go(SCR_MENU, MENU_HELP); return; }
-      if (e->y >= TITLE_H && e->y < TITLE_H + HELP_TOPICS * 44) { focus = (e->y - TITLE_H) / 44; open_help(focus); }
+      if (e->y >= TITLE_H && e->y < TITLE_H + HELP_TOPICS * HELP_ROW_H) { focus = (e->y - TITLE_H) / HELP_ROW_H; open_help(focus); }
       return;
     default: return;
   }
@@ -1393,6 +1558,7 @@ void screen_build(void) {
     case SCR_HELP:   help_build(); break;
     case SCR_HELP_INDEX: help_index_build(); break;
     case SCR_SCAN_PROMPT: scan_prompt_build(); break;
+    case SCR_TUNE:   tune_build(); break;
     default:         main_build(); break;
   }
 }
@@ -1414,11 +1580,13 @@ void screen_input(const ui_event_t *e) {
     case SCR_HELP:   help_input(e); break;
     case SCR_HELP_INDEX: help_index_input(e); break;
     case SCR_SCAN_PROMPT: scan_prompt_input(e); break;
+    case SCR_TUNE:   tune_input(e); break;
     default:         main_input(e); break;
   }
 }
 bool screen_sweep_done(void) {
   have_sweep = true;
   if (screen == SCR_SCAN && scan_at < scan_n) scan_sweep_done();   // asks for its own redraw
-  return screen == SCR_MAIN;
+  if (screen == SCR_TUNE) tune_sweep_done();
+  return screen == SCR_MAIN || screen == SCR_TUNE;
 }

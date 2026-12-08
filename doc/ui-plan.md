@@ -83,6 +83,9 @@ SWR: 20m        Band          All-HF scan     Settings         Help
            ‹ MENU, or hold: back to the menu
 ```
 
+Tune (Menu, Tune; between Band and All-HF scan) has no screens under it: hold
+or ‹ goes back to the menu.
+
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
 
 - **Status bar:** band name (tap: band picker), its range, calibration state,
@@ -137,9 +140,18 @@ States to design for:
 
 ### Tune ([#28](https://github.com/jiannazzone/Dipper/issues/28))
 
-One frequency, live: frequency with step, big SWR and quality, a meter with a
-tick at the best SWR since Tune opened, R + jX, series L or C, |Z|, return
-loss. For tuners, whips and matching networks. Starts at the band centre.
+One frequency, live: for tuners, whips and matching networks. From Menu, Tune;
+it starts at the centre of the band on show (whole kHz) and stays within that
+band's sweep, so its calibration holds (CAL OK / CAL ~ / NO CAL as on the main
+screen). It sweeps the one frequency 11 times over and averages them.
+
+- **Readout:** the frequency (22 px) and step; SWR (48 px) and its quality
+  word; a meter from 1 to 3+ with a tick at the best SWR since Tune opened
+  ("best 1.14 at 14.125 MHz"); R + jX, |Z|, series L or C (what the reactance
+  looks like), return loss.
+- **Jog:** the frequency, by the step (up is lower, as on the chart). Push:
+  the step, 1, 10, 100 kHz. Hold or ‹: back to the menu, the band's sweep
+  back. Touch: − / STEP / +.
 
 ### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
 
@@ -162,8 +174,7 @@ else All HF's (Decisions 2).
 
 The root: Dipper powers up here, and back from the main screen, All-HF scan
 and Settings comes here. Rows: **SWR: 20m** (back to sweeping
-the band swept last, with its range), Band, All-HF scan, Settings, Help; Tune
-joins it with #28. The All HF calibration starts from All-HF scan, where it is
+the band swept last, with its range), Band, Tune, All-HF scan, Settings, Help. The All HF calibration starts from All-HF scan, where it is
 used. A band's own calibration
 starts from CAL on the main screen, so the menu has no plain Calibrate.
 

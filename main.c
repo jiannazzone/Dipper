@@ -1141,6 +1141,16 @@ void select_range(freq_t start, freq_t stop) {
   update_frequencies();
 }
 
+// Tune (#28): sweep the one frequency f, points times over (the screen
+// averages them), with the calibration in use interpolated there
+void set_cw(freq_t f, uint16_t points) {
+  FREQ_STARTSTOP();
+  frequency0 = f;
+  frequency1 = f;
+  sweep_points = points;
+  update_frequencies();
+}
+
 // Generator chip check (#20): sweep GEN_TEST_START..GEN_TEST_STOP with each
 // chip setting, reading the reference channel's level instead of S11. A chip
 // asked for frequencies it can't make (an Si5351 past its PLL range) drops
