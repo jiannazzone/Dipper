@@ -484,7 +484,7 @@ typedef struct config {
   uint16_t _vbat_offset;
   uint16_t _bandwidth;
   uint8_t  _band_mode;           // generator chip: 0 Si5351, 1 MS5351, 2 SWC5351
-  uint8_t  _ui_flags;            // Dipper's Settings: theme (bits 0-1), 75 ohm reference (bit 2);
+  uint8_t  _ui_flags;            // Dipper's Settings: theme (bits 0-1), 75 ohm reference (bit 2), Compact SWR screen (bit 3);
                                  // was the backlight brightness (layout kept)
   uint16_t _lcd_palette[MAX_PALETTE];
   uint32_t _xtal_freq;

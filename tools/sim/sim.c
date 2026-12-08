@@ -535,7 +535,7 @@ int main(int argc, char **argv) {
   shot("86-settings-night-red");
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
   ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
-  ev(UI_EV_TAP, 0, 0, 120, 150);                      // Generator chip: its page
+  ev(UI_EV_TAP, 0, 0, 120, 175);                      // Generator chip: its page
   shot("87a-chip-from-settings");
   ev(UI_EV_TAP, 0, 0, 120, 170);                      // MS5351: saved, back to Settings
   ev(UI_EV_TAP, 0, 0, 120, 200);                      // Jog: Up = next
@@ -548,6 +548,26 @@ int main(int argc, char **argv) {
   sweep_antenna(14.12e6, 75, 20);                     // a 75 ohm antenna, at 75 ohm
   shot("89-main-75-ohm");
   if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
+  config._ui_flags = 0;
+
+  // SWR screen: Compact, the readout and a taller chart, no details
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
+  ev(UI_EV_TAP, 0, 0, 120, 134);                      // SWR screen: Compact
+  shot("89a-settings-compact");
+  if (!(config._ui_flags & 8)) { printf("  FAIL SWR screen not Compact\n"); fails++; }
+  ev(UI_EV_HOLD, 0, 0, 0, 0); band_again(); sweep_antenna(14.12e6, 44, 20);
+  shot("89b-main-compact");
+  ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0);
+  shot("89c-main-compact-marker");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sweep_antenna(13.93e6, 44, 20);
+  shot("89d-main-compact-dip-below-band");
+  sweep_antenna(14.40e6, 44, 20);                     // too short: dip above the band, top right
+  shot("89e-main-compact-dip-above-band");
+  sweep_antenna(13.60e6, 30, 25);                     // dip below the sweep
+  shot("89f-main-compact-dip-below-sweep");
+  sweep_antenna(14.60e6, 44, 20);                     // dip above the sweep, top right
+  shot("89g-main-compact-dip-above-sweep");
   config._ui_flags = 0;
 
   // First boot: welcome, touch calibration, a missed check, again, the chip
@@ -574,7 +594,7 @@ int main(int argc, char **argv) {
   // SWC5351's doesn't: the MS5351, the most demanding that runs
   sim_chip = 1;
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
-  ev(UI_EV_TAP, 0, 0, 120, 150); ev(UI_EV_TAP, 0, 0, 120, 300);                      // chip, CHECK
+  ev(UI_EV_TAP, 0, 0, 120, 175); ev(UI_EV_TAP, 0, 0, 120, 300);                      // chip, CHECK
   shot("97a-generator-check-ms5351");
   if (config._band_mode != 0) { printf("  FAIL the check changed the chip before USE\n"); fails++; }
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);

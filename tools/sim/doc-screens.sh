@@ -17,6 +17,7 @@ frames = """
 01-dipole-20m                swr-20m
 02-marker-jog                swr-marker
 09-no-cal-6m                 swr-no-cal
+89d-main-compact-dip-below-band swr-compact
 130-cal-hub                  cal-hub
 40-cal-open                  cal-open
 43-cal-wrong-open-not-short  cal-wrong-part
