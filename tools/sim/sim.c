@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include "sim_env.h"
 #include "screens.h"
+#include "bands.h"
 
 // dt_gfx.h declares these for the H (vna_math.c); the host has libm
 #undef vna_sqrtf
@@ -27,11 +28,24 @@ float vna_log10f_x_10(float x) { return 10.0f * log10f(x); }
 //------------------------------------------------------------------------------
 float    measured[1][SWEEP_POINTS_MAX][2];
 uint16_t sim_sweep_points = SWEEP_POINTS_MAX, sim_cal_status = CALSTAT_APPLY;
-static double f_start = 13.825e6, f_stop = 14.525e6;
+int      sim_vbat_mv = 3950;
+static double f_start, f_stop;
 static int redraws;
 
 freq_t getFrequency(uint16_t i) { return (freq_t)(f_start + (f_stop - f_start) * i / (sweep_points - 1) + 0.5); }
 void request_to_redraw(uint16_t mask) { (void)mask; redraws++; }
+int adc_vbat_read(void) { return sim_vbat_mv; }
+
+// Sweep a band from the table, as the band picker will
+static void set_band(const char *name) {
+  for (int i = 0; i < band_count; i++)
+    if (!strcmp(band_table[i].name, name)) {
+      uint32_t a, z; band_sweep(&band_table[i], &a, &z);
+      f_start = a; f_stop = z;
+      return;
+    }
+  fprintf(stderr, "no band %s\n", name); exit(1);
+}
 
 // S11 of a series RLC antenna: resonance f0, radiation resistance r, Q
 static void sweep_antenna(double f0, double r, double q) {
@@ -137,9 +151,10 @@ int main(int argc, char **argv) {
   if (argc > 1) out_dir = argv[1];
   mkdir("build", 0755); mkdir(out_dir, 0755);
 
+  set_band("20m");
   shot("00-boot");                                     // no sweep yet
 
-  sweep_antenna(14.06e6, 44, 20);                     // a 20 m dipole, dip in band
+  sweep_antenna(14.12e6, 44, 20);                     // a 20 m dipole, dip in band
   shot("01-dipole-20m");
   ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0);
   shot("02-marker-jog");
@@ -147,27 +162,38 @@ int main(int argc, char **argv) {
   shot("03-marker-tap");
   ev(UI_EV_HOLD, 0, 0, 0, 0);
   shot("04-hold-back-to-dip");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);
-  shot("05-push");
 
-  sweep_antenna(13.70e6, 30, 25);                     // resonant below the sweep: high SWR
+  sweep_antenna(13.93e6, 44, 20);                     // too long: dip below the band
+  shot("05-dip-below-band");
+  sweep_antenna(13.60e6, 30, 25);                     // dip below the sweep
   shot("06-dip-below-sweep");
   sweep_constant(0.999, 0.0);                         // nothing connected: an open
   shot("07-nothing-connected");
   sweep_constant(0.01, 0.005);                        // a dummy load: flat and low
   shot("08-dummy-load");
 
-  sim_cal_status = 0;
-  f_start = 7.0e6 - 90e3; f_stop = 7.3e6 + 90e3;
+  set_band("40m"); sim_cal_status = 0;
   sweep_antenna(7.12e6, 60, 18);                      // 40 m, no calibration
   shot("09-no-cal-40m");
+  set_band("15m"); sim_cal_status = CALSTAT_APPLY | CALSTAT_INTERPOLATED;
+  sweep_antenna(21.60e6, 38, 15);                     // 15 m on the All-HF calibration
+  shot("10-cal-interpolated-15m");
+  sim_cal_status = CALSTAT_APPLY;
 
   ev(UI_EV_STEP, 1, 200, 0, 0);                       // marker to the last point (100)
-  shot("10-marker-at-end");
+  shot("11-marker-at-end");
+  set_band("70cm"); sim_sweep_points = 51;
+  sweep_antenna(441e6, 50, 12);                       // 70 cm, 51 points: the marker
+  shot("12-70cm-51-points");                          // comes back to point 50
+  ev(UI_EV_HOLD, 0, 0, 0, 0);
 
-  f_start = 411e6; f_stop = 459e6; sim_sweep_points = 51;
-  sweep_antenna(445e6, 50, 12);                       // 70 cm, 51 points: the marker
-  shot("11-70cm-51-points");                          // comes back to point 50
+  f_start = 1e6; f_stop = 30e6; sim_sweep_points = 101;
+  sweep_antenna(9.2e6, 55, 4);                        // a custom range, no band
+  shot("13-custom-range");
+
+  set_band("GMRS/FRS"); sim_vbat_mv = 3250;           // long band name, low battery
+  sweep_antenna(465e6, 50, 10);
+  shot("14-gmrs-battery-low");
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

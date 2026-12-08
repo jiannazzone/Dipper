@@ -1,6 +1,6 @@
 /*
- * Dipper's screens, see screens.h. For now the stage 2 test screen (the main
- * SWR screen, #13, replaces it).
+ * Dipper's screens, see screens.h. Laid out as in doc/ui-plan.md and its
+ * mockups: 240 x 320 portrait, ports on top.
  *
  * GPL v3 or later, same as NanoVNA-D.
  */
@@ -10,129 +10,271 @@
 #include "nanovna.h"
 #endif
 #include "screens.h"
+#include "bands.h"
+
+// Dark theme colours (doc/ui-plan.md; the themes come with Settings, #18)
+#define C_BG       DT_RGB(0x0B, 0x0E, 0x12)
+#define C_FG       DT_RGB(0xF4, 0xF6, 0xF8)
+#define C_DIM      DT_RGB(0x9A, 0xA4, 0xAF)
+#define C_PANEL    DT_RGB(0x15, 0x1B, 0x22)
+#define C_KEY      DT_RGB(0x1E, 0x26, 0x30)
+#define C_ACCENT   DT_RGB(0x46, 0xC8, 0xE8)
+#define C_ACCENT_FG DT_RGB(0x04, 0x15, 0x1B)
+#define C_GOOD     DT_RGB(0x5B, 0xE3, 0x9A)
+#define C_OK       DT_RGB(0xFF, 0xC8, 0x5C)
+#define C_HIGH     DT_RGB(0xFF, 0x8A, 0x7A)
+#define C_GRID     DT_RGB(0x33, 0x40, 0x4D)
+#define C_BAND     DT_RGB(0x13, 0x26, 0x2E)   // the accent at 13 % over the background
+
+#define Z0 50.0f                         // reference impedance (75 ohm later, #18)
+
+// Battery bars, as NanoVNA-D drew them (doc/ui-plan.md, Decisions 5)
+#define BATTERY_EMPTY_MV 3200
+#define BATTERY_FULL_MV  4100
+#define BATTERY_LOW_MV   3300
 
 //*******************************************************************************
-// Test screen (replaced by the main SWR screen, #13)
+// Main SWR screen (#13)
 //*******************************************************************************
-// Dark theme colours (doc/ui-plan.md)
-#define C_BG      DT_RGB(0x0B, 0x0E, 0x12)
-#define C_FG      DT_RGB(0xF4, 0xF6, 0xF8)
-#define C_DIM     DT_RGB(0x9A, 0xA4, 0xAF)
-#define C_PANEL   DT_RGB(0x15, 0x1B, 0x22)
-#define C_ACCENT  DT_RGB(0x46, 0xC8, 0xE8)
-#define C_GOOD    DT_RGB(0x5B, 0xE3, 0x9A)
-#define C_OK      DT_RGB(0xFF, 0xC8, 0x5C)
-#define C_HIGH    DT_RGB(0xFF, 0x8A, 0x7A)
-#define C_GRID    DT_RGB(0x33, 0x40, 0x4D)
+// Layout, in portrait pixels
+#define STATUS_H   24
+#define CHART_X     8
+#define CHART_Y   186                    // plot area; the frequency labels go below it
+#define CHART_W   224
+#define CHART_H    72
+#define KEYS_Y    276                    // BAND, CAL, MENU
+#define KEYS_H     44
 
-static bool ui_have_sweep;      // measured[] holds a finished sweep
-static int  ui_dip;             // lowest SWR point of the last frame
-static int  ui_marker = -1;     // marker point, -1: follow the dip
-static char ui_last_input[32] = "Last input: none";
+static bool have_sweep;                  // measured[] holds a finished sweep
+static int  dip;                         // lowest SWR point of the last frame
+static int  marker = -1;                 // marker point, -1: follow the dip
 
-// Test screen chart, in portrait pixels
-#define UI_CHART_X   8
-#define UI_CHART_Y 166
-#define UI_CHART_W 224
-#define UI_CHART_H 110
-
-static float ui_swr(int i) {
+static float gamma2(int i) {             // |S11|^2
   float re = measured[0][i][0], im = measured[0][i][1];
-  float g = vna_sqrtf(re * re + im * im);
+  return re * re + im * im;
+}
+static float swr_at(int i) {
+  float g = vna_sqrtf(gamma2(i));
   if (g >= 0.999f) return 999.0f;
   return (1.0f + g) / (1.0f - g);
 }
 
-static int ui_chart_y(float swr, int top, int h) {   // SWR 1 at the bottom, 4 and over at the top
+static int chart_x(int i, int n) { return CHART_X + i * (CHART_W - 1) / (n - 1); }
+static int chart_y(float swr) {          // SWR 1 at the bottom, 4 and over at the top
   if (swr > 4.0f) swr = 4.0f;
-  return top + (int)((1.0f - (swr - 1.0f) / 3.0f) * (h - 1) + 0.5f);
+  return CHART_Y + 1 + (int)((1.0f - (swr - 1.0f) / 3.0f) * (CHART_H - 3) + 0.5f);
+}
+static int chart_x_freq(uint32_t f, uint32_t f0, uint32_t f1) {
+  if (f <= f0) return CHART_X;
+  if (f >= f1) return CHART_X + CHART_W;
+  return CHART_X + (int)((float)(f - f0) * CHART_W / (float)(f1 - f0) + 0.5f);
 }
 
-static void test_screen_build(void) {
-  char s[40];
+// "14.06", "462.55", "1240": MHz with the zeros at the end dropped
+static void fmt_mhz_short(char *s, int len, uint32_t f) {
+  plot_printf(s, len, "%.3f", f / 1e6f);
+  char *e = s; while (*e) e++;
+  while (e > s && e[-1] == '0') *--e = 0;
+  if (e > s && (e[-1] == '.' || e[-1] == ',')) e[-1] = 0;   // config separator: ','
+}
+// A frequency as the readout shows it: 3 decimals under 100 MHz, 2 under 1 GHz
+static void fmt_mhz(char *s, int len, uint32_t f) {
+  float m = f / 1e6f;
+  plot_printf(s, len, m >= 1000.0f ? "%.1f MHz" : m >= 100.0f ? "%.2f MHz" : "%.3f MHz", m);
+}
+// A distance in frequency: "40 kHz", "1.25 MHz"
+static void fmt_delta(char *s, int len, uint32_t d) {
+  if (d >= 1000000) plot_printf(s, len, "%.2f MHz", d / 1e6f);
+  else plot_printf(s, len, "%d kHz", (int)((d + 500) / 1000));
+}
+
+static void draw_battery(int x, int y) {         // x, y: top left of a 22 x 11 icon
+  int mv = adc_vbat_read();
+  if (mv <= 0) return;                           // no battery reading on this board
+  int bars = (mv - BATTERY_EMPTY_MV) * 4 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV) + 1;
+  bars = bars < 0 ? 0 : bars > 4 ? 4 : bars;
+  bool low = mv < BATTERY_LOW_MV;
+  dt_color_t c = low ? C_HIGH : C_DIM;
+  dt_frame(x, y, 19, 11, 1, c);
+  dt_rect(x + 19, y + 3, 3, 5, c);
+  for (int i = 0; i < bars; i++)
+    dt_rect(x + 2 + i * 4, y + 2, 3, 7, low ? C_HIGH : C_FG);
+}
+
+static void main_build(void) {
+  char s[48];
+  int n = sweep_points;
+  uint32_t f0 = getFrequency(0), f1 = getFrequency(n - 1);
+  const band_t *band = band_of_sweep(f0, f1);
   dt_gfx_begin(C_BG);
 
-  // Status bar
-  dt_rect(0, 0, DT_W, 24, C_PANEL);
-  dt_text(8, 2, &dt_font_head, C_ACCENT, DT_LEFT, "Dipper");
-  dt_text(DT_W - 8, 5, &dt_font_small, C_DIM, DT_RIGHT, DIPPER_VERSION);
+  // Status bar: band and range, calibration, battery
+  dt_rect(0, 0, DT_W, STATUS_H, C_PANEL);
+  int x = 6;
+  const char *name = band ? band->name : "Custom";
+  dt_text(x, 3, &dt_font_bold, C_ACCENT, DT_LEFT, name);
+  x += dt_text_width(&dt_font_bold, name) + 6;
+  char a[16], b[16];
+  fmt_mhz_short(a, sizeof a, band ? band->lo : f0);
+  fmt_mhz_short(b, sizeof b, band ? band->hi : f1);
+  plot_printf(s, sizeof s, "%s" DT_S_ENDASH "%s", a, b);
+  dt_text(x, 5, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+  if (!(cal_status & CALSTAT_APPLY)) {
+    dt_rect(DT_W - 82, 5, 48, 15, C_OK);
+    dt_text(DT_W - 58, 4, &dt_font_small, C_BG, DT_CENTER, "NO CAL");
+  } else if (cal_status & CALSTAT_INTERPOLATED)
+    dt_text(DT_W - 36, 4, &dt_font_small, C_OK, DT_RIGHT, "CAL ~");
+  else
+    dt_text(DT_W - 36, 4, &dt_font_small, C_GOOD, DT_RIGHT, "CAL OK");
+  draw_battery(DT_W - 28, 7);
 
-  // SWR at the dip (the lowest SWR), or at the marker once it is moved
-  int n = sweep_points, dip = 0;
-  for (int i = 1; i < n; i++)
-    if (ui_swr(i) < ui_swr(dip)) dip = i;
-  ui_dip = dip;
-  if (ui_marker >= n) ui_marker = n - 1;
-  int mk = ui_marker < 0 ? dip : ui_marker;
-  float swr = ui_swr(mk);
-  dt_text(10, 32, &dt_font_small, C_DIM, DT_LEFT, ui_marker < 0 ? "SWR AT DIP" : "SWR AT MARKER");
-  if (!ui_have_sweep) {
-    dt_text(10, 60, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
+  // The sweep: the dip (lowest SWR), the highest SWR, the marker
+  float lo_swr = 999.0f, hi_swr = 0.0f;
+  int d = 0;
+  for (int i = 0; i < n; i++) {
+    float w = swr_at(i);
+    if (w < lo_swr) { lo_swr = w; d = i; }
+    if (w > hi_swr) hi_swr = w;
+  }
+  dip = d;
+  if (marker >= n) marker = n - 1;
+  int mk = marker < 0 ? dip : marker;
+  bool open = lo_swr > 10.0f;                         // nothing on PORT 1
+  bool flat = hi_swr <= 2.0f && hi_swr - lo_swr < 0.1f;   // a load, or lossy coax: no dip
+
+  // Readout: SWR at the dip or the marker, its quality, the frequency
+  dt_text(10, 27, &dt_font_small, C_DIM, DT_LEFT, marker < 0 ? "SWR AT DIP" : "SWR AT MARKER");
+  if (!have_sweep) {
+    dt_text(10, 56, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
   } else {
-    if (swr >= 10.0f) dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, ">10");
-    else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
-    const char *word = swr <= 1.5f ? "GOOD" : swr <= 2.0f ? "OK" : swr <= 3.0f ? "HIGH" : "VERY HIGH";
-    const char *note = swr <= 1.5f ? "under 1.5:1" : swr <= 2.0f ? "under 2:1" : swr <= 3.0f ? "over 2:1" : "over 3:1";
-    dt_color_t qc = swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_OK : C_HIGH;
-    dt_text(DT_W - 10, 58, &dt_font_head, qc, DT_RIGHT, word);
-    dt_text(DT_W - 10, 78, &dt_font_small, C_DIM, DT_RIGHT, note);
-    plot_printf(s, sizeof s, "at %.3f MHz", getFrequency(mk) / 1e6f);
-    dt_text(10, 106, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+    float swr = swr_at(mk);
+    if (swr > 10.0f) dt_text(8, 36, &dt_font_huge, C_FG, DT_LEFT, ">10");
+    else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 36, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
+    const char *word, *note;
+    dt_color_t qc;
+    if (flat && marker < 0) { word = "FLAT"; note = "no dip in the sweep"; qc = C_DIM; }
+    else if (swr <= 1.5f) { word = "GOOD"; note = "under 1.5:1"; qc = C_GOOD; }
+    else if (swr <= 2.0f) { word = "OK"; note = "under 2:1"; qc = C_OK; }
+    else if (swr <= 3.0f) { word = "HIGH"; note = "over 2:1"; qc = C_HIGH; }
+    else { word = "VERY HIGH"; note = "over 3:1"; qc = C_HIGH; }
+    dt_text(DT_W - 10, 48, &dt_font_head, qc, DT_RIGHT, word);
+    dt_text(DT_W - 10, 69, &dt_font_small, C_DIM, DT_RIGHT, note);
+    fmt_mhz(a, sizeof a, getFrequency(mk));
+    plot_printf(s, sizeof s, "at %s", a);
+    dt_text(10, 94, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
   }
 
-  // Sweep and calibration
-  plot_printf(s, sizeof s, "%.3f to %.3f MHz, %d points", getFrequency(0) / 1e6f, getFrequency(n - 1) / 1e6f, n);
-  dt_text(10, 130, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
-  bool cal = cal_status & CALSTAT_APPLY;
-  dt_text(10, 146, &dt_font_bold, cal ? C_GOOD : C_OK, DT_LEFT, cal ? "CAL ON" : "NO CAL");
+  // Details: R + jX, 2:1 width, return loss; or what an open means
+  if (have_sweep && open) {
+    dt_text(10, 120, &dt_font_head, C_OK, DT_LEFT, "Nothing on PORT 1?");
+    dt_text(10, 142, &dt_font_small, C_DIM, DT_LEFT, "SWR is over 10 across the sweep");
+  } else if (have_sweep) {
+    static const char *const label[3] = {"R + jX", "2:1 width", "Return loss"};
+    for (int r = 0; r < 3; r++) dt_text(10, 116 + r * 16, &dt_font_body, C_DIM, DT_LEFT, label[r]);
+    // R + jX at the marker: Z = Z0 (1 + G) / (1 - G)
+    float gr = measured[0][mk][0], gi = measured[0][mk][1];
+    float den = (1.0f - gr) * (1.0f - gr) + gi * gi;
+    float R = den > 1e-6f ? Z0 * (1.0f - gr * gr - gi * gi) / den : 1e6f;
+    float X = den > 1e-6f ? Z0 * 2.0f * gi / den : 0.0f;
+    if (R > 9999.0f || R < -9999.0f || X > 9999.0f || X < -9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM);
+    else plot_printf(s, sizeof s, R >= 1000.0f || X >= 1000.0f || X <= -1000.0f ? "%.0f %s j%.0f " DT_S_OHM : "%.1f %s j%.1f " DT_S_OHM,
+                     R, X < 0 ? DT_S_MINUS : "+", X < 0 ? -X : X);
+    dt_text(DT_W - 10, 116, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
 
-  // SWR chart
-  const int cx = UI_CHART_X, cy = UI_CHART_Y, cw = UI_CHART_W, ch = UI_CHART_H;
-  dt_frame(cx, cy, cw, ch, 1, C_GRID);
-  dt_hdash(cx + 1, ui_chart_y(2.0f, cy + 1, ch - 2), cw - 2, 1, 3, 3, C_GRID);
-  dt_text(cx + 4, ui_chart_y(2.0f, cy + 1, ch - 2) - 12, &dt_font_tiny, C_DIM, DT_LEFT, "2:1");
-  int16_t *xy = ui_have_sweep ? dt_points(n) : NULL;
+    // 2:1 width around the dip; "over" when it runs off the sweep
+    if (lo_swr > 2.0f) plot_printf(s, sizeof s, "none under 2:1");
+    else {
+      int l = dip, r = dip;
+      while (l > 0 && swr_at(l - 1) <= 2.0f) l--;
+      while (r < n - 1 && swr_at(r + 1) <= 2.0f) r++;
+      fmt_delta(a, sizeof a, getFrequency(r) - getFrequency(l));
+      plot_printf(s, sizeof s, "%s%s", l == 0 || r == n - 1 ? "over " : "", a);
+    }
+    dt_text(DT_W - 10, 132, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+
+    float g2 = gamma2(mk);                       // return loss = -10 log10 |G|^2
+    if (g2 < 1e-6f) plot_printf(s, sizeof s, "over 60 dB");
+    else plot_printf(s, sizeof s, "%.1f dB", -vna_log10f_x_10(g2));
+    dt_text(DT_W - 10, 148, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+  }
+
+  // Dip line: where the dip is, relative to the sweep and the band
+  if (have_sweep && !open) {
+    uint32_t fd = getFrequency(dip);
+    if (flat) plot_printf(s, sizeof s, "No dip: flat across the sweep");
+    else if (dip == 0) plot_printf(s, sizeof s, "Dip is below this sweep");
+    else if (dip == n - 1) plot_printf(s, sizeof s, "Dip is above this sweep");
+    else if (!band) { fmt_mhz(a, sizeof a, fd); plot_printf(s, sizeof s, "Dip at %s", a); }
+    else if (fd < band->lo) { fmt_delta(a, sizeof a, band->lo - fd); plot_printf(s, sizeof s, "Dip %s below the band", a); }
+    else if (fd > band->hi) { fmt_delta(a, sizeof a, fd - band->hi); plot_printf(s, sizeof s, "Dip %s above the band", a); }
+    else {
+      uint32_t c = band->lo + (band->hi - band->lo) / 2;
+      fmt_delta(a, sizeof a, fd < c ? c - fd : fd - c);
+      plot_printf(s, sizeof s, "Dip in band, %s %s centre", a, fd < c ? "below" : "above");
+    }
+    dt_text(10, 166, &dt_font_small, C_ACCENT, DT_LEFT, dt_strdup(s));
+  }
+
+  // Chart: the band shaded, a dashed 2:1 line, the SWR, the dip dot, the marker
+  if (band) {
+    int bx = chart_x_freq(band->lo, f0, f1);
+    dt_rect(bx, CHART_Y, chart_x_freq(band->hi, f0, f1) - bx, CHART_H, C_BAND);
+  }
+  int y2 = chart_y(2.0f);
+  dt_hdash(CHART_X, y2, CHART_W, 1, 3, 3, C_GRID);
+  dt_text(CHART_X + 2, y2 - 12, &dt_font_tiny, C_DIM, DT_LEFT, "2:1");
+  dt_hline(CHART_X, CHART_Y + CHART_H, CHART_W, 1, C_GRID);
+  int16_t *xy = have_sweep ? dt_points(n) : NULL;
   if (xy) {
     for (int i = 0; i < n; i++) {
-      xy[2 * i]     = cx + 1 + i * (cw - 3) / (n - 1);
-      xy[2 * i + 1] = ui_chart_y(ui_swr(i), cy + 1, ch - 2);
+      xy[2 * i]     = chart_x(i, n);
+      xy[2 * i + 1] = chart_y(swr_at(i));
     }
-    if (ui_marker >= 0) dt_vline(xy[2 * mk], cy + 1, ch - 2, 1, C_FG);
+    if (marker >= 0) dt_vline(xy[2 * mk], CHART_Y, CHART_H, 1, C_FG);
     dt_polyline(xy, n, 2, C_ACCENT);
-    dt_circle(xy[2 * dip] * 16, xy[2 * dip + 1] * 16, 4 * 16, 2, C_FG);
+    if (!open && !flat) dt_circle(xy[2 * dip] * 16, xy[2 * dip + 1] * 16, 3 * 16, 3, C_FG);
   }
+  fmt_mhz_short(a, sizeof a, f0);
+  dt_text(CHART_X, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_LEFT, dt_strdup(a));
+  dt_text(CHART_X + CHART_W / 2, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_CENTER, "MHz");
+  fmt_mhz_short(a, sizeof a, f1);
+  dt_text(CHART_X + CHART_W, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_RIGHT, dt_strdup(a));
 
-  // Footer: what the input layer last saw, for checking it on the H
-  dt_text(DT_W / 2, 284, &dt_font_small, C_DIM, DT_CENTER, "Jog or tap the chart: marker. Hold: dip");
-  dt_text(DT_W / 2, 302, &dt_font_small, C_FG, DT_CENTER, dt_strdup(ui_last_input));
-
+  // Keys
+  static const char *const key[3] = {"BAND", "CAL", "MENU"};
+  for (int k = 0; k < 3; k++) {
+    int kx = k * 81, kw = k == 2 ? DT_W - kx : 79;
+    dt_rect(kx, KEYS_Y, kw, KEYS_H, k == 2 ? C_ACCENT : C_KEY);
+    dt_text(kx + kw / 2, KEYS_Y + 13, &dt_font_bold, k == 2 ? C_ACCENT_FG : C_FG, DT_CENTER, key[k]);
+  }
 }
 
-// Test screen input: the jog and taps on the chart move a marker, as on the
-// main screen in doc/ui-plan.md; hold puts it back on the dip
-static void test_screen_input(const ui_event_t *e) {
+// Jog: the marker; push: the menu; hold: the marker back to the dip.
+// Tap the chart: the marker there. BAND, CAL and MENU open screens still to
+// come (#14, #16, the menu).
+static void main_input(const ui_event_t *e) {
   int n = sweep_points;
   switch (e->type) {
     case UI_EV_STEP: {
-      int m = (ui_marker < 0 ? ui_dip : ui_marker) + e->dir * e->steps;
-      ui_marker = m < 0 ? 0 : m >= n ? n - 1 : m;
-      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: %s x%d", e->dir < 0 ? "UP" : "DOWN", e->steps);
+      int m = (marker < 0 ? dip : marker) + e->dir * e->steps;
+      marker = m < 0 ? 0 : m >= n ? n - 1 : m;
       break;
     }
     case UI_EV_PUSH:
-      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: PUSH");
-      break;
+      return;                                       // the menu
     case UI_EV_HOLD:
-      ui_marker = -1;
-      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: HOLD");
+      if (marker < 0) return;
+      marker = -1;
       break;
     case UI_EV_TAP:
-      if (e->x >= UI_CHART_X && e->x < UI_CHART_X + UI_CHART_W && e->y >= UI_CHART_Y && e->y < UI_CHART_Y + UI_CHART_H) {
-        int m = (e->x - UI_CHART_X - 1) * (n - 1) / (UI_CHART_W - 3);
-        ui_marker = m < 0 ? 0 : m >= n ? n - 1 : m;
+      if (e->y >= CHART_Y - 8 && e->y < CHART_Y + CHART_H + 16 && e->x >= CHART_X - 8 && e->x < CHART_X + CHART_W + 8) {
+        int m = ((e->x - CHART_X) * (n - 1) + (CHART_W - 1) / 2) / (CHART_W - 1);
+        marker = m < 0 ? 0 : m >= n ? n - 1 : m;
+        break;
       }
-      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: TAP %d, %d", e->x, e->y);
-      break;
+      return;                                       // keys and band name: the screens to come
+    default:
+      return;
   }
   request_to_redraw(REDRAW_CLRSCR);
 }
@@ -140,6 +282,6 @@ static void test_screen_input(const ui_event_t *e) {
 //*******************************************************************************
 // The screen on show
 //*******************************************************************************
-void screen_build(void) { test_screen_build(); }
-void screen_input(const ui_event_t *e) { test_screen_input(e); }
-void screen_sweep_done(void) { ui_have_sweep = true; }
+void screen_build(void) { main_build(); }
+void screen_input(const ui_event_t *e) { main_input(e); }
+void screen_sweep_done(void) { have_sweep = true; }
