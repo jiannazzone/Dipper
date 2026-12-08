@@ -591,6 +591,16 @@ int main(int argc, char **argv) {
     sweep_antenna(14.12e6, 44, 20);
     shot("124-tune-at-the-edge");                     // 14.455, no further
     if (f_start != 14455000) { printf("  FAIL Tune left its sweep (%.0f)\n", f_start); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the picker: 2m, to check the readout
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // VHF
+    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // 2m
+    sweep_antenna(146.2e6, 50, 12); sweep_antenna(146.2e6, 50, 12);
+    ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // step 1 kHz
+    ev(UI_EV_STEP, 1, 1, 0, 0); sweep_antenna(146.2e6, 50, 12);
+    shot("124a-tune-2m-1khz");                        // 146.xxx, every kHz shown
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+    ev(UI_EV_STEP, 1, 5, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // back to 20m
+    sweep_antenna(14.12e6, 44, 20); sweep_antenna(14.12e6, 44, 20);
     ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
     shot("125-help-tune");
     ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);          // back to Tune, then the picker

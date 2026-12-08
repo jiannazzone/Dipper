@@ -1340,6 +1340,9 @@ static void tune_sweep_done(void) {
   if (w < tune_best) { tune_best = w; tune_best_f = tune_f; }
 }
 
+// Tune's frequencies: always to the kHz, its smallest step ("146.120 MHz")
+static void fmt_mhz_khz(char *s, int len, uint32_t f) { plot_printf(s, len, "%.3f MHz", f / 1e6f); }
+
 static int tune_meter_x(float swr) {                // the meter: 1 at the left, 3 and over at the right
   if (swr > 3.0f) swr = 3.0f;
   return 20 + (int)((swr - 1.0f) / 2.0f * 200.0f + 0.5f);
@@ -1357,7 +1360,7 @@ static void tune_build(void) {
   }
 
   // Frequency, step, calibration
-  fmt_mhz(a, sizeof a, tune_f);
+  fmt_mhz_khz(a, sizeof a, tune_f);
   dt_text(12, 38, &dt_font_title, C_FG, DT_LEFT, dt_strdup(a));
   plot_printf(s, sizeof s, "step %d kHz", (int)(tune_steps[tune_step] / 1000));
   dt_text(12, 66, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
@@ -1388,7 +1391,7 @@ static void tune_build(void) {
     dt_vline(tune_meter_x(tune_best), 143, 18, 2, C_FG);
     dt_text(20, 127, &dt_font_small, C_DIM, DT_CENTER, "1");
     dt_text(220, 127, &dt_font_small, C_DIM, DT_CENTER, "3+");
-    fmt_mhz(a, sizeof a, tune_best_f);
+    fmt_mhz_khz(a, sizeof a, tune_best_f);
     plot_printf(s, sizeof s, "best %.2f at %s", tune_best > 10.0f ? 10.0f : tune_best, a);
     dt_text(DT_W / 2, 163, &dt_font_small, C_DIM, DT_CENTER, dt_strdup(s));
 
