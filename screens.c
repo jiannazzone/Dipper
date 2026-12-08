@@ -1197,37 +1197,36 @@ static const char *const help_title[HELP_TOPICS] = {
   "The SWR screen", "The menu", "Picking a band", "Calibrating", "All-HF scan", "Settings"};
 static const char *const help_text[HELP_TOPICS] = {
   // HELP_MAIN
-  "The SWR across the sweep, the band shaded, and the numbers at the dip: the lowest SWR. "
-  "GOOD is up to 1.5, OK up to 2, HIGH up to 3.\n\n"
-  "Turn the jog, or tap the chart, to read another frequency. Push the jog to go back to the dip.\n\n"
-  "BAND picks another band, CAL calibrates this one. MENU, or holding the jog, goes to the menu.\n\n"
-  "For a simple dipole or vertical, a dip below the band usually means the antenna is too long.",
+  "Big number: SWR at the point of best resonance\n\n"
+  "GOOD to 1.5 " DT_S_MIDDOT " OK to 2 " DT_S_MIDDOT " HIGH to 3\n\n"
+  "Jog or tap the chart: move the marker\n\n"
+  "Push: marker back to the dip\n\n"
+  "BAND: another band " DT_S_MIDDOT " CAL: calibrate it\n\n"
+  "Hold or MENU: the menu",
   // HELP_MENU
-  "Dipper starts here. The first row goes back to the band swept last.\n\n"
-  "Band picks another. All-HF scan finds the best SWR in every HF band, for multiband antennas.\n\n"
-  "Calibrate All HF makes one calibration for the HF bands without their own.\n\n"
-  "On every other screen, hold the jog to go back.",
+  "SWR: back to your last band\n\n"
+  "Band: pick another\n\n"
+  "All-HF scan: best SWR on every HF band\n\n"
+  "Calibrate All HF: covers HF bands without their own\n\n"
+  "Hold the jog anywhere else to go back.",
   // HELP_BAND
-  "Pick a group, then a band. Dipper sweeps the band and 30 % either side, so a dip just "
-  "outside it still shows.\n\n"
-  "\"cal\" means the band has its own calibration: it loads with the band. Without one, an HF "
-  "band uses All HF (CAL ~); other bands sweep without (NO CAL).",
+  "Pick a group, then a band.\n\n"
+  "cal: the band has its own calibration\n\n"
+  "CAL ~: using All HF\n\n"
+  "NO CAL: not calibrated",
   // HELP_CAL
-  "Calibrate each band once, with your OPEN, SHORT and LOAD on PORT 1, the right-hand port. "
-  "Dipper keeps it and loads it whenever you pick the band.\n\n"
-  "Screw each part on firmly, then MEASURE. If a part reads like another one, check which is "
-  "on PORT 1; USE IT ANYWAY keeps the reading.\n\n"
-  "Hold the jog to stop: the calibration from before stays.",
+  "OPEN, SHORT, LOAD on PORT 1 (right), MEASURE each.\n\n"
+  "Saved for this band; loads by itself.\n\n"
+  "Wrong part? Check PORT 1.\n\n"
+  "Hold: stop, keep the old calibration.",
   // HELP_SCAN
-  "Sweeps every HF band in turn and shows the lowest SWR in each, and where it is: for "
-  "multiband antennas.\n\n"
-  "Tap a band, or jog and push, to open it.\n\n"
-  "* means the band had no calibration. Menu, Calibrate All HF makes one for them all.",
+  "Best SWR on each HF band.\n\n"
+  "Tap a band to open it.\n\n"
+  "*: no calibration (Menu, Calibrate All HF)",
   // HELP_SETTINGS
-  "Tap a row, or push the jog, to change it. It is kept straight away.\n\n"
-  "Generator chip: the chip that makes the test signal. CHECK FOR ME tries each setting and "
-  "keeps the one that works.\n\n"
-  "Touch calibration: tap the two targets. Push the jog to skip it.",
+  "Tap or push to change. Saved at once.\n\n"
+  "Generator chip: CHECK FOR ME finds it.\n\n"
+  "Touch calibration: push to skip.",
 };
 
 static int help_topic;                   // the page on show
@@ -1256,7 +1255,7 @@ int help_bottom;                         // where the page's text ends (the simu
 static void help_build(void) {
   dt_gfx_begin(C_BG);
   title_bar(help_title[help_topic]);
-  int y = text_wrap(12, TITLE_H + 10, DT_W - 24, &dt_font_body, C_FG, 17, help_text[help_topic]);
+  int y = text_wrap(12, TITLE_H + 12, DT_W - 24, &dt_font_body, C_FG, 18, help_text[help_topic]);
 #ifdef DIPPER_SIM
   help_bottom = y;
 #endif

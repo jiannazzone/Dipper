@@ -164,7 +164,7 @@ sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
 
-Short plain text per screen, from the **?** at the right of its title bar
+A few short lines per screen, one fact each (no paragraphs), from the **?** at the right of its title bar
 (band picker, calibration, All-HF scan, Settings). Menu, Help lists every
 page, so the main screen's (it has a status bar, not a title bar) and the
 menu's are there, and the jog reaches them all. Back returns to the screen
@@ -216,9 +216,8 @@ capacitor), end-fed half-waves (the transformer moves the dip), beams (the
 driven element interacts), and anything matched by a tuner or network. And the
 SWR dip is not exactly resonance when R is not 50 Ω.
 
-So Dipper states the fact ("Dip 140 kHz below the band") and help explains
-that, for a simple dipole or vertical, a dip below the band usually means the
-antenna is too long. No percentages.
+So Dipper states the fact ("Dip 140 kHz below the band") and leaves what it
+means for the antenna to the person. No percentages.
 
 ## Not carried over from DipStick-H
 
