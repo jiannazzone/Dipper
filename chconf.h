@@ -506,7 +506,9 @@
  *          the system is halted.
  */
 #define CH_CFG_SYSTEM_HALT_HOOK(reason) {                                   \
-  /* System halt code here.*/                                               \
+  /* Dipper: show why on the screen (main.c) */                             \
+  extern void dipper_halt_screen(const char *r);                            \
+  dipper_halt_screen(reason);                                               \
 }
 
 /**

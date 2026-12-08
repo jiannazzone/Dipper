@@ -75,7 +75,7 @@ static volatile vna_shellcmd_t  shell_function = 0;
 // Enable LCD command for send data to LCD screen, used for debug
 //#define ENABLE_LCD_COMMAND
 // Enable output debug data on screen on hard fault
-//#define ENABLE_HARD_FAULT_HANDLER_DEBUG
+#define ENABLE_HARD_FAULT_HANDLER_DEBUG
 // Enable test command, used for debug
 //#define ENABLE_TEST_COMMAND
 // Enable stat command, used for debug
@@ -197,6 +197,14 @@ static void measurementDataSmooth(uint16_t ch_mask){
 }
 #endif
 
+// Where the sweep thread is, for finding hangs (#36); read with 'where'
+enum { W_START, W_IDLE, W_SET_FREQ, W_CODEC0, W_WAIT0, W_CODEC1, W_WAIT1, W_SHELL, W_UI, W_DRAW };
+static const char *const where_name[] = {"start", "idle", "set_freq", "codec0", "wait0", "codec1", "wait1", "shell", "ui", "draw"};
+static volatile uint8_t  where_stage;
+static volatile uint16_t where_point;
+static volatile uint32_t where_sweeps, where_frames, where_i2s;
+#define WHERE(s) (where_stage = (s))
+
 static THD_WORKING_AREA(waThread1, 1024);
 static THD_FUNCTION(Thread1, arg)
 {
@@ -215,11 +223,14 @@ static THD_FUNCTION(Thread1, arg)
     uint16_t mask = get_sweep_mask();
     if (sweep_mode&(SWEEP_ENABLE|SWEEP_ONCE)) {
       completed = sweep(true, mask);
+      if (completed) where_sweeps++;
       sweep_mode&=~SWEEP_ONCE;
     } else {
+      WHERE(W_IDLE);
       __WFI();
     }
     // Run Shell command in sweep thread
+    WHERE(W_SHELL);
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
       shell_function = 0;
@@ -227,6 +238,7 @@ static THD_FUNCTION(Thread1, arg)
     }
     // Process UI inputs
     sweep_mode|= SWEEP_UI_MODE;
+    WHERE(W_UI);
     ui_process();
     sweep_mode&=~SWEEP_UI_MODE;
     // Process collected data only if scan completed
@@ -245,7 +257,9 @@ static THD_FUNCTION(Thread1, arg)
       update_backup_data();
 #endif
     // Update the screen
+    WHERE(W_DRAW);
     ui_draw();
+    where_frames++;
   }
 }
 
@@ -673,6 +687,7 @@ static audio_sample_t rx_buffer[AUDIO_BUFFER_LEN * 2];
 void i2s_lld_serve_rx_interrupt(uint32_t flags) {
 //if ((flags & (STM32_DMA_ISR_TCIF|STM32_DMA_ISR_HTIF)) == 0) return;
   uint16_t wait = wait_count;
+  where_i2s++;
   if (wait == 0 || chVTGetSystemTimeX() < ready_time) return;
   uint16_t count = AUDIO_BUFFER_LEN;
   audio_sample_t *p = (flags & STM32_DMA_ISR_TCIF) ? rx_buffer + AUDIO_BUFFER_LEN : rx_buffer; // Full or Half transfer complete
@@ -740,12 +755,15 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   for (; p_sweep < sweep_points; p_sweep++) {
     freq_t frequency = getFrequency(p_sweep);
     // Need made measure - set frequency
+    where_point = p_sweep;
     if (mask & SWEEP_CH0_MEASURE) {
+      WHERE(W_SET_FREQ);
       delay = set_frequency(frequency);
       interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
     }
     // CH0:REFLECTION, reset and begin measure
     if (mask & SWEEP_CH0_MEASURE) {
+      WHERE(W_CODEC0);
       tlv320aic3204_select(0);
       DSP_START(delay+st_delay);
       delay = DELAY_CHANNEL_CHANGE;
@@ -755,6 +773,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       //================================================
       // Place some code thats need execute while delay
       //================================================
+      WHERE(W_WAIT0);
       DSP_WAIT;
       (*sample_func)(&data[0]);             // calculate reflection coefficient
       if (mask & SWEEP_APPLY_CALIBRATION)   // Apply calibration
@@ -763,8 +782,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 #ifdef __SWEEP_CH1_DWELL__
     // Port 2 is not used, but keep NanoVNA-D's channel 1 measure time (result discarded)
     if (mask & SWEEP_CH0_MEASURE) {
+      WHERE(W_CODEC1);
       tlv320aic3204_select(1);
       DSP_START(delay+st_delay);
+      WHERE(W_WAIT1);
       DSP_WAIT;
     }
 #endif
@@ -1670,6 +1691,16 @@ VNA_SHELL_FUNCTION(cmd_stat)
 
 const char NANOVNA_VERSION[] = VERSION;
 
+// Where the sweep thread is (#36). Runs in the shell thread.
+VNA_SHELL_FUNCTION(cmd_where)
+{
+  (void)argc;
+  (void)argv;
+  shell_printf("%s point %u sweeps %u frames %u i2s %u wait %u mode 0x%02x op 0x%02x t %u" VNA_SHELL_NEWLINE_STR,
+               where_name[where_stage], where_point, where_sweeps, where_frames, where_i2s, wait_count,
+               sweep_mode, operation_requested, chVTGetSystemTimeX());
+}
+
 VNA_SHELL_FUNCTION(cmd_version)
 {
   (void)argc;
@@ -1991,6 +2022,7 @@ static const VNAShellCommand commands[] =
     {"info"        , cmd_info        , 0},
 #endif
     {"version"     , cmd_version     , 0},
+    {"where"       , cmd_where       , 0},
 #ifdef ENABLE_I2C_COMMAND
     {"i2c"         , cmd_i2c         , CMD_WAIT_MUTEX},
 #endif
@@ -2271,6 +2303,20 @@ int main(void)
     }
     chThdSleepMilliseconds(1000);
   }
+}
+
+// ChibiOS halted (stack overflow with CH_DBG_ENABLE_STACK_CHECK, ...): say so
+// on the screen instead of freezing silently (#36). Interrupts are off here.
+void dipper_halt_screen(const char *reason) {
+  thread_t *t = chThdGetSelfX();
+  const char *who = (void *)t == (void *)waThread1 ? "sweep" : "other (shell?)";
+  lcd_set_flip(false);
+  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
+  lcd_clear_screen();
+  lcd_printf(10, 10, "HALT: %s", reason ? reason : "?");
+  lcd_printf(10, 30, "thread: %s", who);
+  lcd_printf(10, 50, "psp 0x%08x  wabase 0x%08x", __get_PSP(), (uint32_t)t->wabase);
+  lcd_printf(10, 70, "where %s point %u", where_name[where_stage], where_point);
 }
 
 /* The prototype shows it is a naked function - in effect this is just an
