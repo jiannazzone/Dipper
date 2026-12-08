@@ -74,6 +74,31 @@ static void set_band(const char *name) {
   select_range(a, z);
 }
 
+// Calibrating: the part on PORT 1, and its raw reading (100 ps of connector
+// delay each way, 5 % loss, the bridge's directivity error)
+float sim_cal_data[3][SWEEP_POINTS_MAX][2];
+static int sim_part = CAL_OPEN;
+void cal_collect(uint16_t type) {
+  double g = sim_part == CAL_OPEN ? 0.95 : sim_part == CAL_SHORT ? -0.95 : 0.0;
+  for (int i = 0; i < sweep_points; i++) {
+    double ph = -2 * 3.14159265358979 * getFrequency(i) * 200e-12;
+    sim_cal_data[type][i][0] = (float)(g * cos(ph) + 0.08);
+    sim_cal_data[type][i][1] = (float)(g * sin(ph) + 0.02);
+  }
+  sim_cal_f0 = getFrequency(0); sim_cal_f1 = getFrequency(sweep_points - 1);
+  sim_cal_status = 0;
+}
+void cal_done(void) { sim_cal_status = CALSTAT_APPLY; }
+int caldata_slot_for(freq_t start, freq_t stop) {
+  int c = caldata_find(start, stop, true);
+  return c >= 0 ? c : n_sim_cals;
+}
+int caldata_save(uint32_t id) {
+  sim_cals[id].a = sim_cal_f0; sim_cals[id].z = sim_cal_f1;
+  if ((int)id == n_sim_cals) n_sim_cals++;
+  return 0;
+}
+
 // S11 of a series RLC antenna: resonance f0, radiation resistance r, Q
 static void sweep_antenna(double f0, double r, double q) {
   for (int i = 0; i < sweep_points; i++) {
@@ -169,6 +194,10 @@ static void shot(const char *name) {
   frames++;
 }
 
+// The wizard draws "Measuring..." before its sweep: saved as this frame
+static const char *draw_now_name;
+void ui_draw_now(void) { if (draw_now_name) shot(draw_now_name); }
+
 static void ev(uint8_t type, int dir, int steps, int x, int y) {
   ui_event_t e = {type, (int8_t)dir, (uint8_t)steps, (int16_t)x, (int16_t)y};
   screen_input(&e);
@@ -261,6 +290,52 @@ int main(int argc, char **argv) {
   shot("29-other-bands");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
   shot("30-back-to-main");
+
+  // Calibration wizard: 20 m, with a wrong part on the way
+  set_band("20m"); sweep_antenna(14.12e6, 44, 20);
+  ev(UI_EV_TAP, 0, 0, 120, 300);                      // CAL
+  shot("40-cal-open");
+  sim_part = CAL_OPEN; draw_now_name = "41-cal-measuring-open";
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  draw_now_name = NULL;
+  shot("42-cal-short");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // still the OPEN on the port
+  shot("43-cal-wrong-open-not-short");
+  ev(UI_EV_STEP, 1, 1, 0, 0);
+  shot("44-cal-wrong-use-it-highlighted");
+  ev(UI_EV_STEP, 1, 1, 0, 0);                         // wraps back to TRY AGAIN
+  sim_part = CAL_SHORT;
+  ev(UI_EV_TAP, 0, 0, 60, 300);                       // TRY AGAIN, with the SHORT on
+  shot("45-cal-load");
+  sim_part = CAL_LOAD;
+  ev(UI_EV_TAP, 0, 0, 120, 300);                      // MEASURE LOAD
+  shot("46-cal-done-20m");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("47-main-after-cal-sweeping");
+  sweep_antenna(14.12e6, 44, 20);
+  shot("48-main-after-cal");
+
+  // 6 m had no calibration: calibrate it, and the picker marks it
+  set_band("6m"); sweep_antenna(50.4e6, 60, 18);
+  ev(UI_EV_TAP, 0, 0, 120, 300);
+  sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sweep_antenna(50.4e6, 60, 18);
+  shot("49-main-6m-calibrated");
+  ev(UI_EV_TAP, 0, 0, 40, 300); ev(UI_EV_PUSH, 0, 0, 0, 0);   // BAND, VHF (on show)
+  shot("50-vhf-bands-6m-cal");
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+
+  // 40 m on All HF: a SHORT where the OPEN goes, then back out: CAL ~ again
+  set_band("40m"); sweep_antenna(7.12e6, 60, 18);
+  ev(UI_EV_TAP, 0, 0, 120, 300);
+  sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("51-cal-wrong-short-not-open");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);
+  sweep_antenna(7.12e6, 60, 18);
+  shot("52-cal-cancelled-40m");
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

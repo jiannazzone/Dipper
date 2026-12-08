@@ -12,6 +12,7 @@
 #include <string.h>
 #include "screens.h"
 #include "bands.h"
+#include "cal_check.h"
 
 // Dark theme colours (doc/ui-plan.md; the themes come with Settings, #18)
 #define C_BG       DT_RGB(0x0B, 0x0E, 0x12)
@@ -26,6 +27,7 @@
 #define C_HIGH     DT_RGB(0xFF, 0x8A, 0x7A)
 #define C_GRID     DT_RGB(0x33, 0x40, 0x4D)
 #define C_BAND     DT_RGB(0x13, 0x26, 0x2E)   // the accent at 13 % over the background
+#define C_WARN_BG  DT_RGB(0x2A, 0x21, 0x10)
 
 #define Z0 50.0f                         // reference impedance (75 ohm later, #18)
 
@@ -46,7 +48,7 @@
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
-enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS };
+enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE };
 static uint8_t screen = SCR_MAIN;        // the screen on show
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -256,6 +258,8 @@ static void main_build(void) {
   }
 }
 
+static void open_cal(void);
+
 // The band picker, starting on the group of the band on show
 static void open_band_picker(void) {
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
@@ -264,7 +268,7 @@ static void open_band_picker(void) {
 
 // Jog: the marker; push: the menu; hold: the marker back to the dip.
 // Tap the chart: the marker there. BAND or the band name: the band picker.
-// CAL and MENU open screens still to come (#16, the menu).
+// CAL: the calibration wizard. MENU opens a screen still to come.
 static void main_input(const ui_event_t *e) {
   int n = sweep_points;
   switch (e->type) {
@@ -286,7 +290,8 @@ static void main_input(const ui_event_t *e) {
         break;
       }
       if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(); return; }
-      return;                                       // CAL and MENU: the screens to come
+      if (e->y >= KEYS_Y && e->x < 160) { open_cal(); return; }
+      return;                                       // MENU: the screen to come
     default:
       return;
   }
@@ -432,6 +437,176 @@ static void bands_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
+// Calibration wizard (#16): OPEN, SHORT, LOAD on PORT 1 for the sweep on
+// show, each checked for the wrong part, then saved in the range's flash slot
+//*******************************************************************************
+static const uint8_t cal_order[3] = {CAL_OPEN, CAL_SHORT, CAL_LOAD};
+static const char *const part_name[3] = {"LOAD", "OPEN", "SHORT"};   // by CAL_LOAD ...
+static int  cal_step;                    // 0..2: cal_order[cal_step] is next
+static int  cal_wrong = -1;              // what the last part read as, if not the part asked for
+static bool cal_measuring;               // the sweep for a part is running
+static bool cal_touched;                 // something was measured: back restores the saved calibration
+
+static void open_cal(void) {
+  cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false;
+  go(SCR_CAL, 0);
+}
+
+static const char *range_name(void) {
+  const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+  return b ? b->name : "Custom range";
+}
+
+// "13.895-14.455 MHz, 101 points"
+static void fmt_sweep(char *s, int len) {
+  char a[16], b[16];
+  fmt_mhz_short(a, sizeof a, getFrequency(0));
+  fmt_mhz_short(b, sizeof b, getFrequency(sweep_points - 1));
+  plot_printf(s, len, "%s" DT_S_ENDASH "%s MHz " DT_S_MIDDOT " %d points", a, b, sweep_points);
+}
+
+static void soft_key(int x, int w, const char *label, bool main, bool focused) {
+  dt_rect(x, KEYS_Y, w, KEYS_H, main ? C_ACCENT : C_KEY);
+  if (focused) dt_frame(x, KEYS_Y, w, KEYS_H, 2, main ? C_FG : C_ACCENT);
+  dt_text(x + w / 2, KEYS_Y + 13, &dt_font_bold, main ? C_ACCENT_FG : C_FG, DT_CENTER, label);
+}
+
+static void cal_build(void) {
+  char s[48];
+  dt_gfx_begin(C_BG);
+  plot_printf(s, sizeof s, "Calibrate %s", range_name());
+  title_bar(dt_strdup(s));
+
+  // Pills: done in green, the one to measure in the accent
+  for (int i = 0; i < 3; i++) {
+    int x = 10 + i * 75;
+    bool now = i == cal_step, done = i < cal_step;
+    dt_rect(x, 40, 70, 22, now ? C_ACCENT : C_KEY);
+    dt_text(x + 35, 42, &dt_font_bold, now ? C_ACCENT_FG : done ? C_GOOD : C_DIM, DT_CENTER, part_name[cal_order[i]]);
+  }
+
+  // The H's top edge, PORT 1 on the right, the part going onto it
+  const char *part = part_name[cal_order[cal_step]];
+  dt_rect(20, 112, 200, 32, C_PANEL);
+  dt_frame(20, 112, 200, 32, 1, C_GRID);
+  dt_rect(68, 104, 16, 9, C_GRID);
+  dt_rect(156, 104, 16, 9, C_ACCENT);
+  dt_text(76, 120, &dt_font_small, C_DIM, DT_CENTER, "PORT 2");
+  dt_text(164, 120, &dt_font_small, C_ACCENT, DT_CENTER, "PORT 1");
+  dt_rect(134, 72, 60, 20, C_KEY);
+  dt_frame(134, 72, 60, 20, 1, C_ACCENT);
+  dt_text(164, 74, &dt_font_bold, C_FG, DT_CENTER, part);
+  dt_vline(163, 92, 10, 2, C_ACCENT);
+  int16_t *xy = dt_points(3);
+  if (xy) { xy[0] = 159; xy[1] = 97; xy[2] = 164; xy[3] = 102; xy[4] = 169; xy[5] = 97; dt_polyline(xy, 3, 2, C_ACCENT); }
+
+  // What to do
+  plot_printf(s, sizeof s, "%s on PORT 1", part);
+  dt_text(10, 156, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+  fmt_sweep(s, sizeof s);
+  dt_text(10, 196, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+  if (cal_measuring) {
+    dt_text(10, 178, &dt_font_body, C_ACCENT, DT_LEFT, "Measuring" DT_S_ELLIPSIS);
+  } else if (cal_wrong < 0) {
+    dt_text(10, 178, &dt_font_body, C_DIM, DT_LEFT, "Screw it on, then MEASURE.");
+  } else {
+    // The part reads like another one
+    dt_rect(8, 216, DT_W - 16, 52, C_WARN_BG);
+    plot_printf(s, sizeof s, "Reads like a%s %s, not a%s %s.", cal_wrong == CAL_OPEN ? "n" : "", part_name[cal_wrong],
+                cal_order[cal_step] == CAL_OPEN ? "n" : "", part);
+    dt_text(16, 222, &dt_font_bold, C_OK, DT_LEFT, dt_strdup(s));
+    dt_text(16, 244, &dt_font_body, C_FG, DT_LEFT, "Check the part on PORT 1.");
+  }
+
+  // Keys
+  if (cal_wrong >= 0 && !cal_measuring) {
+    soft_key(0, 119, "TRY AGAIN", false, focus == 0);
+    soft_key(121, DT_W - 121, "USE IT ANYWAY", true, focus == 1);
+  } else {
+    plot_printf(s, sizeof s, cal_measuring ? "MEASURING" DT_S_ELLIPSIS : "MEASURE %s", part);
+    soft_key(0, DT_W, dt_strdup(s), !cal_measuring, false);
+  }
+}
+
+static void cal_next(void) {
+  cal_wrong = -1;
+  focus = 0;
+  if (++cal_step < 3) return;
+  cal_done();                                       // error terms from the three parts
+  freq_t a = cal_frequency0, z = cal_frequency1;
+  caldata_save(caldata_slot_for(a, z));
+  select_range(a, z);                               // and sweep with it as saved
+  have_sweep = false;
+  go(SCR_CAL_DONE, 0);
+}
+
+static void cal_measure(void) {
+  int type = cal_order[cal_step];
+  cal_measuring = true;
+  ui_draw_now();                                    // "Measuring..." while the sweep runs
+  cal_collect(type);
+  cal_measuring = false;
+  cal_touched = true;
+  int r = cal_reads_as((const float (*)[2])cal_data[type], sweep_points,
+                       cal_step > 0 ? (const float (*)[2])cal_data[CAL_OPEN] : NULL, getFrequency(0));
+  if (r != CAL_READS_UNKNOWN && r != type) { cal_wrong = r; focus = 0; }
+  else cal_next();
+}
+
+static void cal_back(void) {
+  if (cal_touched) {                                // put the saved calibration back
+    select_range(getFrequency(0), getFrequency(sweep_points - 1));
+    have_sweep = false;
+  }
+  go(SCR_MAIN, 0);
+}
+
+static void cal_input(const ui_event_t *e) {
+  bool wrong = cal_wrong >= 0;
+  switch (e->type) {
+    case UI_EV_STEP:
+      if (!wrong) return;
+      focus = list_step(focus, e, 2);
+      break;
+    case UI_EV_PUSH:
+      if (!wrong) { cal_measure(); break; }
+      if (focus == 0) cal_measure(); else cal_next();
+      break;
+    case UI_EV_HOLD: cal_back(); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { cal_back(); return; }
+      if (e->y < KEYS_Y) return;
+      if (!wrong || e->x < 120) cal_measure(); else cal_next();
+      break;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void cal_done_build(void) {
+  char s[48];
+  dt_gfx_begin(C_BG);
+  dt_circle(120 * 16, 90 * 16, 26 * 16, 3, C_GOOD);
+  int16_t *xy = dt_points(3);
+  if (xy) { xy[0] = 107; xy[1] = 91; xy[2] = 116; xy[3] = 100; xy[4] = 133; xy[5] = 81; dt_polyline(xy, 3, 4, C_GOOD); }
+  plot_printf(s, sizeof s, "%s calibrated", range_name());
+  dt_text(DT_W / 2, 134, &dt_font_head, C_FG, DT_CENTER, dt_strdup(s));
+  fmt_sweep(s, sizeof s);
+  dt_text(DT_W / 2, 160, &dt_font_small, C_DIM, DT_CENTER, dt_strdup(s));
+  dt_text(DT_W / 2, 186, &dt_font_body, C_FG, DT_CENTER, "Saved. It loads whenever");
+  const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+  if (b) plot_printf(s, sizeof s, "you pick %s.", b->name);
+  else plot_printf(s, sizeof s, "you sweep this range.");
+  dt_text(DT_W / 2, 204, &dt_font_body, C_FG, DT_CENTER, dt_strdup(s));
+  soft_key(0, DT_W, "DONE", true, false);
+}
+
+static void cal_done_input(const ui_event_t *e) {
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y))
+    go(SCR_MAIN, 0);
+}
+
+//*******************************************************************************
 // The screen on show
 //*******************************************************************************
 // Show screen scr with tile f highlighted (bands: -1 for the band on show)
@@ -451,6 +626,8 @@ void screen_build(void) {
   switch (screen) {
     case SCR_GROUPS: groups_build(); break;
     case SCR_BANDS:  bands_build(); break;
+    case SCR_CAL:    cal_build(); break;
+    case SCR_CAL_DONE: cal_done_build(); break;
     default:         main_build(); break;
   }
 }
@@ -458,6 +635,8 @@ void screen_input(const ui_event_t *e) {
   switch (screen) {
     case SCR_GROUPS: groups_input(e); break;
     case SCR_BANDS:  bands_input(e); break;
+    case SCR_CAL:    cal_input(e); break;
+    case SCR_CAL_DONE: cal_done_input(e); break;
     default:         main_input(e); break;
   }
 }

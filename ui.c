@@ -485,6 +485,12 @@ void ui_draw(void) {
   dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP_ROWS * DT_LCD_W, ui_flush);
 }
 
+// Draw the screen now, before a long job in this thread (a calibration sweep)
+void ui_draw_now(void) {
+  request_to_redraw(REDRAW_CLRSCR);
+  ui_draw();
+}
+
 void handle_button_interrupt(uint16_t channel) {
   (void)channel;
   operation_requested|= OP_LEVER;
