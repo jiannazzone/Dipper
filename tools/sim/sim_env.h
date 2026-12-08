@@ -42,6 +42,15 @@ int caldata_save(uint32_t id);
 void cal_collect(uint16_t type);
 void cal_done(void);
 
+// Settings (config_t's fields the screens use)
+typedef struct { uint16_t _vna_mode; uint8_t _band_mode, _ui_flags; } sim_config_t;
+extern sim_config_t config;
+#define VNA_MODE(idx)        (config._vna_mode & (1 << (idx)))
+#define VNA_MODE_JOG_REVERSE 6
+int  config_save(void);
+void si5351_set_band_mode(uint16_t t);
+void ui_touch_cal_exec(void);
+
 // Firmware helpers
 #define plot_printf snprintf
 #define vna_sqrtf   sqrtf

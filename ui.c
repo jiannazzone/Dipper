@@ -291,6 +291,10 @@ static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *dat
 }
 
 void ui_touch_cal_exec(void) {
+  // Started by a tap (Settings): let that finger go first, or its release
+  // would be taken as the first target
+  if (last_touch_status != EVT_TOUCH_NONE && last_touch_status != EVT_TOUCH_RELEASED)
+    touch_wait_release();
   ui_set_landscape();
   const uint16_t x1 = CALIBRATION_OFFSET - TOUCH_MARK_X;
   const uint16_t y1 = CALIBRATION_OFFSET - TOUCH_MARK_Y;

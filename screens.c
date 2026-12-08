@@ -8,29 +8,52 @@
 #include "sim_env.h"                    // tools/sim: the firmware's state, simulated
 #else
 #include "nanovna.h"
+#include "si5351.h"
 #endif
 #include <string.h>
 #include "screens.h"
 #include "bands.h"
 #include "cal_check.h"
 
-// Dark theme colours (doc/ui-plan.md; the themes come with Settings, #18)
-#define C_BG       DT_RGB(0x0B, 0x0E, 0x12)
-#define C_FG       DT_RGB(0xF4, 0xF6, 0xF8)
-#define C_DIM      DT_RGB(0x9A, 0xA4, 0xAF)
-#define C_PANEL    DT_RGB(0x15, 0x1B, 0x22)
-#define C_KEY      DT_RGB(0x1E, 0x26, 0x30)
-#define C_ACCENT   DT_RGB(0x46, 0xC8, 0xE8)
-#define C_ACCENT_FG DT_RGB(0x04, 0x15, 0x1B)
-#define C_GOOD     DT_RGB(0x5B, 0xE3, 0x9A)
-#define C_OK       DT_RGB(0xFF, 0xC8, 0x5C)
-#define C_HIGH     DT_RGB(0xFF, 0x8A, 0x7A)
-#define C_GRID     DT_RGB(0x33, 0x40, 0x4D)
-#define C_BAND     DT_RGB(0x13, 0x26, 0x2E)   // the accent at 13 % over the background
-#define C_WARN_BG  DT_RGB(0x2A, 0x21, 0x10)
-#define C_SEL      DT_RGB(0x1B, 0x2A, 0x35)
+// Themes (doc/ui-plan.md, Visual system): Dark, Daylight, Night red
+typedef struct {
+  dt_color_t bg, fg, dim, panel, key, accent, accent_fg, good, ok, high, grid, band, warn_bg, sel;
+} theme_t;
+static const theme_t themes[3] = {
+  {DT_RGB(0x0B,0x0E,0x12), DT_RGB(0xF4,0xF6,0xF8), DT_RGB(0x9A,0xA4,0xAF), DT_RGB(0x15,0x1B,0x22),
+   DT_RGB(0x1E,0x26,0x30), DT_RGB(0x46,0xC8,0xE8), DT_RGB(0x04,0x15,0x1B), DT_RGB(0x5B,0xE3,0x9A),
+   DT_RGB(0xFF,0xC8,0x5C), DT_RGB(0xFF,0x8A,0x7A), DT_RGB(0x33,0x40,0x4D), DT_RGB(0x13,0x26,0x2E),
+   DT_RGB(0x2A,0x21,0x10), DT_RGB(0x1B,0x2A,0x35)},
+  {DT_RGB(0xFF,0xFF,0xFF), DT_RGB(0x0D,0x11,0x17), DT_RGB(0x4B,0x55,0x63), DT_RGB(0xEE,0xF2,0xF5),
+   DT_RGB(0xE2,0xE8,0xEE), DT_RGB(0x00,0x6E,0x8C), DT_RGB(0xFF,0xFF,0xFF), DT_RGB(0x0F,0x7A,0x3E),
+   DT_RGB(0x8A,0x5A,0x00), DT_RGB(0xB4,0x23,0x18), DT_RGB(0xC5,0xCD,0xD5), DT_RGB(0xE8,0xF2,0xF5),
+   DT_RGB(0xFF,0xF3,0xD6), DT_RGB(0xDC,0xEE,0xF3)},
+  {DT_RGB(0x00,0x00,0x00), DT_RGB(0xFF,0x7A,0x63), DT_RGB(0xE8,0x5A,0x45), DT_RGB(0x15,0x04,0x03),
+   DT_RGB(0x2A,0x08,0x06), DT_RGB(0xFF,0x7A,0x63), DT_RGB(0x00,0x00,0x00), DT_RGB(0xFF,0x7A,0x63),
+   DT_RGB(0xFF,0x7A,0x63), DT_RGB(0xFF,0x7A,0x63), DT_RGB(0x5A,0x1A,0x12), DT_RGB(0x1F,0x0F,0x0C),
+   DT_RGB(0x2A,0x08,0x06), DT_RGB(0x2A,0x08,0x06)},
+};
+static const char *const theme_name[3] = {"Dark", "Daylight", "Night red"};
+#define UI_THEME()  (config._ui_flags & 3)
+#define UI_Z0_75()  (config._ui_flags & 4)
+static const theme_t *th = &themes[0];    // the theme in use, set by screen_build()
 
-#define Z0 50.0f                         // reference impedance (75 ohm later, #18)
+#define C_BG        (th->bg)
+#define C_FG        (th->fg)
+#define C_DIM       (th->dim)
+#define C_PANEL     (th->panel)
+#define C_KEY       (th->key)
+#define C_ACCENT    (th->accent)
+#define C_ACCENT_FG (th->accent_fg)
+#define C_GOOD      (th->good)
+#define C_OK        (th->ok)
+#define C_HIGH      (th->high)
+#define C_GRID      (th->grid)
+#define C_BAND      (th->band)            // the accent, faint, over the background
+#define C_WARN_BG   (th->warn_bg)
+#define C_SEL       (th->sel)
+
+#define Z0 50.0f                          // the calibration's impedance; SWR can be shown for 75 ohm
 
 // Battery bars, as NanoVNA-D drew them (doc/ui-plan.md, Decisions 5)
 #define BATTERY_EMPTY_MV 3200
@@ -49,7 +72,7 @@
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
-enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN };
+enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT };
 static uint8_t screen = SCR_GROUPS;      // the screen on show: power up into the band menu
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -59,8 +82,20 @@ static bool have_sweep;                  // measured[] holds a finished sweep
 static int  dip;                         // lowest SWR point of the last frame
 static int  marker = -1;                 // marker point, -1: follow the dip
 
-static float gamma2(int i) {             // |S11|^2
+// S11 at point i for the reference impedance in Settings: as measured for
+// 50 ohm; for 75, G' = ((50 - 75) + (50 + 75) G) / ((50 + 75) + (50 - 75) G)
+static void gamma_at(int i, float *gr, float *gi) {
   float re = measured[0][i][0], im = measured[0][i][1];
+  if (!UI_Z0_75()) { *gr = re; *gi = im; return; }
+  float nr = -25.0f + 125.0f * re, ni = 125.0f * im;
+  float dr = 125.0f - 25.0f * re,  di = -25.0f * im;
+  float d = dr * dr + di * di;
+  *gr = (nr * dr + ni * di) / d;
+  *gi = (ni * dr - nr * di) / d;
+}
+static float gamma2(int i) {             // |S11|^2
+  float re, im;
+  gamma_at(i, &re, &im);
   return re * re + im * im;
 }
 static float swr_at(int i) {
@@ -153,7 +188,8 @@ static void main_build(void) {
   bool flat = hi_swr <= 2.0f && hi_swr - lo_swr < 0.1f;   // a load, or lossy coax: no dip
 
   // Readout: SWR at the dip or the marker, its quality, the frequency
-  dt_text(10, 27, &dt_font_small, C_DIM, DT_LEFT, marker < 0 ? "SWR AT DIP" : "SWR AT MARKER");
+  dt_text(10, 27, &dt_font_small, C_DIM, DT_LEFT, marker < 0 ? (UI_Z0_75() ? "SWR AT DIP, 75 " DT_S_OHM : "SWR AT DIP")
+                                                             : (UI_Z0_75() ? "SWR AT MARKER, 75 " DT_S_OHM : "SWR AT MARKER"));
   if (!have_sweep) {
     dt_text(10, 56, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
   } else {
@@ -636,10 +672,11 @@ static void cal_done_input(const ui_event_t *e) {
 //*******************************************************************************
 #define ROW_H 52
 static void open_scan(void);
-static const char *const menu_label[] = {"Band", "Calibrate", "All-HF scan", "Calibrate All HF"};
+static const char *const menu_label[] = {"Band", "Calibrate", "All-HF scan", "Calibrate All HF", "Settings"};
 static const char *const menu_note[]  = {"HF, VHF, UHF, Other", "OPEN, SHORT, LOAD for this band",
-                                         "best SWR in every HF band", "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own"};
-#define MENU_ROWS 4
+                                         "best SWR in every HF band", "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own",
+                                         "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch"};
+#define MENU_ROWS 5
 
 static void menu_build(void) {
   dt_gfx_begin(C_BG);
@@ -659,6 +696,7 @@ static void menu_choose(int r) {
     case 1: open_cal(); break;
     case 2: open_scan(); break;
     case 3: open_cal_all_hf(); break;
+    case 4: go(SCR_SETTINGS, 0); break;
   }
 }
 
@@ -799,6 +837,112 @@ static void scan_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
+// Settings (#18): a tap or a jog push changes the row, saved straight away.
+// Touch calibration and About are the only pages under it.
+//*******************************************************************************
+#define SET_ROW_H 48
+#define SET_ROWS   6
+static const char *const set_label[SET_ROWS] = {"Theme", "Impedance", "Generator chip", "Jog direction",
+                                                "Touch calibration", "About"};
+static const char *const set_note[SET_ROWS]  = {"for the light you are in", "reference for SWR and return loss",
+                                                "the chip on this board", "which way lists and the marker move",
+                                                "two targets, then back here", "version and credits"};
+static const char *const gen_name[3] = {"Si5351", "MS5351", "SWC5351"};
+
+static const char *set_value(int r) {
+  switch (r) {
+    case 0: return theme_name[UI_THEME() < 3 ? UI_THEME() : 0];
+    case 1: return UI_Z0_75() ? "75 " DT_S_OHM : "50 " DT_S_OHM;
+    case 2: return gen_name[config._band_mode < 3 ? config._band_mode : 0];
+    case 3: return VNA_MODE(VNA_MODE_JOG_REVERSE) ? "Up: next" : "Up: previous";
+    default: return DT_S_RSAQUO;
+  }
+}
+
+static void settings_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar("Settings");
+  for (int r = 0; r < SET_ROWS; r++) {
+    int y = TITLE_H + r * SET_ROW_H;
+    if (r == focus) { dt_rect(0, y, DT_W, SET_ROW_H, C_SEL); dt_rect(0, y, 3, SET_ROW_H, C_ACCENT); }
+    dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, set_label[r]);
+    dt_text(14, y + 27, &dt_font_small, C_DIM, DT_LEFT, set_note[r]);
+    dt_text(DT_W - 12, y + 9, &dt_font_bold, C_ACCENT, DT_RIGHT, set_value(r));
+    dt_hline(0, y + SET_ROW_H - 1, DT_W, 1, C_PANEL);
+  }
+}
+
+static void settings_change(int r) {
+  switch (r) {
+    case 0: config._ui_flags = (config._ui_flags & ~3) | ((UI_THEME() + 1) % 3); break;
+    case 1: config._ui_flags ^= 4; break;
+    case 2: config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); break;
+    case 3: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
+    case 4: ui_touch_cal_exec(); break;                // its own screens, landscape, then back here
+    case 5: go(SCR_ABOUT, 0); return;
+  }
+  config_save();
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void settings_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, SET_ROWS); break;
+    case UI_EV_PUSH: settings_change(focus); return;
+    case UI_EV_HOLD: go(SCR_MENU, 4); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_MENU, 4); return; }
+      if (e->y >= TITLE_H && e->y < TITLE_H + SET_ROWS * SET_ROW_H) {
+        focus = (e->y - TITLE_H) / SET_ROW_H;
+        settings_change(focus);
+      }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+// Text wrapped to width w from x, a line every lh pixels; returns the next y.
+// Draws pieces of s itself, so s must stay put (a literal).
+static int text_wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, int lh, const char *s) {
+  while (*s) {
+    int n = 0, fit = 0;
+    for (;;) {                                         // the longest run of whole words that fits
+      int m = n;
+      while (s[m] == ' ') m++;
+      while (s[m] && s[m] != ' ' && s[m] != '\n') m++;
+      if (fit && dt_text_width_n(f, s, m) > w) break;
+      fit = m; n = m;
+      if (!s[m] || s[m] == '\n') break;
+    }
+    dt_text_n(x, y, f, c, DT_LEFT, s, fit);
+    y += lh;
+    s += fit;
+    if (*s == '\n') { s++; if (*s == '\n') { s++; y += lh / 2; } }
+    while (*s == ' ') s++;
+  }
+  return y;
+}
+
+static void about_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar("About");
+  dt_text(12, 42, &dt_font_head, C_FG, DT_LEFT, "Dipper " DIPPER_VERSION);
+  int y = text_wrap(12, 66, DT_W - 24, &dt_font_body, C_DIM, 17, "SWR analyzer for the 2.8\" NanoVNA-H.");
+  y = text_wrap(12, y + 10, DT_W - 24, &dt_font_body, C_FG, 17,
+                "Built on NanoVNA-D by DiSlord, based on the original NanoVNA by edy555. "
+                "Screens after DipStick by HamRadioDude (Dude Tested).\n\n"
+                "Atkinson Hyperlegible typeface by the Braille Institute, SIL Open Font License.\n\n"
+                "GPL v3 or later.");
+  text_wrap(12, y + 10, DT_W - 24, &dt_font_small, C_ACCENT, 15, "github.com/jiannazzone/Dipper");
+}
+
+static void about_input(const ui_event_t *e) {
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && title_back_hit(e)))
+    go(SCR_SETTINGS, 5);
+}
+
+//*******************************************************************************
 // The screen on show
 //*******************************************************************************
 // Show screen scr with tile f highlighted (bands: -1 for the band on show)
@@ -815,6 +959,7 @@ static void go(uint8_t scr, int f) {
 }
 
 void screen_build(void) {
+  th = &themes[UI_THEME() < 3 ? UI_THEME() : 0];
   switch (screen) {
     case SCR_GROUPS: groups_build(); break;
     case SCR_BANDS:  bands_build(); break;
@@ -822,6 +967,8 @@ void screen_build(void) {
     case SCR_CAL_DONE: cal_done_build(); break;
     case SCR_MENU:   menu_build(); break;
     case SCR_SCAN:   scan_build(); break;
+    case SCR_SETTINGS: settings_build(); break;
+    case SCR_ABOUT:  about_build(); break;
     default:         main_build(); break;
   }
 }
@@ -833,6 +980,8 @@ void screen_input(const ui_event_t *e) {
     case SCR_CAL_DONE: cal_done_input(e); break;
     case SCR_MENU:   menu_input(e); break;
     case SCR_SCAN:   scan_input(e); break;
+    case SCR_SETTINGS: settings_input(e); break;
+    case SCR_ABOUT:  about_input(e); break;
     default:         main_input(e); break;
   }
 }
