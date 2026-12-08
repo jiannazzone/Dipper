@@ -275,7 +275,7 @@ int ui_touch_check(void) {
 
 static inline void touch_wait_release(void) {
   while (ui_touch_check() != EVT_TOUCH_RELEASED)
-    ;
+    chThdSleepMilliseconds(10);
 }
 
 static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *data) {
@@ -319,6 +319,16 @@ void ui_touch_position(int *x, int *y) {
 #endif
   *x = tx;
   *y = ty;
+}
+
+// Portrait (ports on top) from the landscape position: the LCD turned a
+// quarter turn (rotation 1). ui_touch_position() already mirrors it for
+// 'config flip 1', which turns the portrait screen over (rotation 3).
+void ui_touch_portrait(int *x, int *y) {
+  int lx, ly;
+  ui_touch_position(&lx, &ly);
+  *x = LCD_HEIGHT - 1 - ly;
+  *y = lx;
 }
 
 void ui_touch_draw_test(void) {
@@ -404,6 +414,15 @@ _Static_assert((SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t) >=
                "spi_buffer has no room for the display list");
 
 static bool ui_have_sweep;      // measured[] holds a finished sweep
+static int  ui_dip;             // lowest SWR point of the last frame
+static int  ui_marker = -1;     // marker point, -1: follow the dip
+static char ui_last_input[32] = "Last input: none";
+
+// Test screen chart, in portrait pixels
+#define UI_CHART_X   8
+#define UI_CHART_Y 166
+#define UI_CHART_W 224
+#define UI_CHART_H 110
 
 static void ui_flush(int y, int h, const uint16_t *buf) {
   (void)buf;                    // buf is spi_buffer, which lcd_bulk() sends
@@ -432,12 +451,15 @@ static void ui_draw_test_screen(void) {
   dt_text(8, 2, &dt_font_head, C_ACCENT, DT_LEFT, "Dipper");
   dt_text(DT_W - 8, 5, &dt_font_small, C_DIM, DT_RIGHT, DIPPER_VERSION);
 
-  // Lowest SWR in the sweep
+  // SWR at the dip (the lowest SWR), or at the marker once it is moved
   int n = sweep_points, dip = 0;
   for (int i = 1; i < n; i++)
     if (ui_swr(i) < ui_swr(dip)) dip = i;
-  float swr = ui_swr(dip);
-  dt_text(10, 32, &dt_font_small, C_DIM, DT_LEFT, "LOWEST SWR");
+  ui_dip = dip;
+  if (ui_marker >= n) ui_marker = n - 1;
+  int mk = ui_marker < 0 ? dip : ui_marker;
+  float swr = ui_swr(mk);
+  dt_text(10, 32, &dt_font_small, C_DIM, DT_LEFT, ui_marker < 0 ? "SWR AT DIP" : "SWR AT MARKER");
   if (!ui_have_sweep) {
     dt_text(10, 60, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
   } else {
@@ -448,7 +470,7 @@ static void ui_draw_test_screen(void) {
     dt_color_t qc = swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_OK : C_HIGH;
     dt_text(DT_W - 10, 58, &dt_font_head, qc, DT_RIGHT, word);
     dt_text(DT_W - 10, 78, &dt_font_small, C_DIM, DT_RIGHT, note);
-    plot_printf(s, sizeof s, "at %.3f MHz", getFrequency(dip) / 1e6f);
+    plot_printf(s, sizeof s, "at %.3f MHz", getFrequency(mk) / 1e6f);
     dt_text(10, 106, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
   }
 
@@ -459,7 +481,7 @@ static void ui_draw_test_screen(void) {
   dt_text(10, 146, &dt_font_bold, cal ? C_GOOD : C_OK, DT_LEFT, cal ? "CAL ON" : "NO CAL");
 
   // SWR chart
-  const int cx = 8, cy = 166, cw = 224, ch = 110;
+  const int cx = UI_CHART_X, cy = UI_CHART_Y, cw = UI_CHART_W, ch = UI_CHART_H;
   dt_frame(cx, cy, cw, ch, 1, C_GRID);
   dt_hdash(cx + 1, ui_chart_y(2.0f, cy + 1, ch - 2), cw - 2, 1, 3, 3, C_GRID);
   dt_text(cx + 4, ui_chart_y(2.0f, cy + 1, ch - 2) - 12, &dt_font_tiny, C_DIM, DT_LEFT, "2:1");
@@ -469,31 +491,108 @@ static void ui_draw_test_screen(void) {
       xy[2 * i]     = cx + 1 + i * (cw - 3) / (n - 1);
       xy[2 * i + 1] = ui_chart_y(ui_swr(i), cy + 1, ch - 2);
     }
+    if (ui_marker >= 0) dt_vline(xy[2 * mk], cy + 1, ch - 2, 1, C_FG);
     dt_polyline(xy, n, 2, C_ACCENT);
     dt_circle(xy[2 * dip] * 16, xy[2 * dip + 1] * 16, 4 * 16, 2, C_FG);
   }
 
-  // Footer
-  dt_text(DT_W / 2, 286, &dt_font_small, C_DIM, DT_CENTER, "Stage 2 test screen");
-  dt_text(DT_W / 2, 302, &dt_font_small, C_DIM, DT_CENTER, "Sweeps and calibrates over USB");
+  // Footer: what the input layer last saw, for checking it on the H
+  dt_text(DT_W / 2, 284, &dt_font_small, C_DIM, DT_CENTER, "Jog or tap the chart: marker. Hold: dip");
+  dt_text(DT_W / 2, 302, &dt_font_small, C_FG, DT_CENTER, dt_strdup(ui_last_input));
 
   ui_set_portrait();
   dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP_ROWS * DT_LCD_W, ui_flush);
 }
 
+// Test screen input: the jog and taps on the chart move a marker, as on the
+// main screen in doc/ui-plan.md; hold puts it back on the dip
+static void ui_test_screen_input(const ui_event_t *e) {
+  int n = sweep_points;
+  switch (e->type) {
+    case UI_EV_STEP: {
+      int m = (ui_marker < 0 ? ui_dip : ui_marker) + e->dir * e->steps;
+      ui_marker = m < 0 ? 0 : m >= n ? n - 1 : m;
+      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: %s x%d", e->dir < 0 ? "UP" : "DOWN", e->steps);
+      break;
+    }
+    case UI_EV_PUSH:
+      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: PUSH");
+      break;
+    case UI_EV_HOLD:
+      ui_marker = -1;
+      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: HOLD");
+      break;
+    case UI_EV_TAP:
+      if (e->x >= UI_CHART_X && e->x < UI_CHART_X + UI_CHART_W && e->y >= UI_CHART_Y && e->y < UI_CHART_Y + UI_CHART_H) {
+        int m = (e->x - UI_CHART_X - 1) * (n - 1) / (UI_CHART_W - 3);
+        ui_marker = m < 0 ? 0 : m >= n ? n - 1 : m;
+      }
+      plot_printf(ui_last_input, sizeof ui_last_input, "Last input: TAP %d, %d", e->x, e->y);
+      break;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+//*******************************************************************************
+// Input layer: jog and touch to ui_event_t (from DipStick-H's dt_ui.c)
+//*******************************************************************************
+// The screen that gets the events (stage 3: the screen on show)
+static void (*ui_screen_input)(const ui_event_t *e) = ui_test_screen_input;
+
+static void ui_send(uint8_t type, int dir, int steps, int x, int y) {
+  ui_event_t e = {type, (int8_t)dir, (uint8_t)steps, (int16_t)x, (int16_t)y};
+  ui_screen_input(&e);
+}
+
+// Jog held up or down: keep stepping until it is let go. Starts after 0.4 s,
+// then about 8 steps a second, 16 after a second, and bigger steps after 2 s
+// and 4 s. The screen is redrawn every step; sweeps wait until it is let go.
+#define JOG_HOLD_DELAY   MS2ST(400)
+#define JOG_REPEAT_SLOW  MS2ST(120)
+#define JOG_REPEAT_FAST  MS2ST( 60)
+static void ui_jog_repeat(int d) {
+  systime_t t0 = chVTGetSystemTimeX(), last = t0;
+  int n = 0;
+  ui_draw();
+  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+    chThdSleepMilliseconds(10);
+    systime_t now = chVTGetSystemTimeX();
+    if (now - t0 < JOG_HOLD_DELAY) continue;
+    if (now - last < (n < 8 ? JOG_REPEAT_SLOW : JOG_REPEAT_FAST)) continue;
+    last = now;
+    ui_send(UI_EV_STEP, d, n < 24 ? 1 : n < 48 ? 3 : 8, 0, 0);
+    n++;
+    ui_draw();
+  }
+  last_button = get_buttons();                    // the release is not a new press
+  last_button_down_ticks = chVTGetSystemTimeX();
+}
+
 static void ui_process_lever(void) {
-  // Test screen: any jog event redraws it
-  if (ui_button_check())
-    request_to_redraw(REDRAW_ALL);
+  uint16_t status = ui_button_check();
+  if (status & EVT_BUTTON_SINGLE_CLICK) {
+    uint16_t r = ui_button_wait_release();
+    if (r == EVT_BUTTON_DOWN_LONG) ui_send(UI_EV_HOLD, 0, 0, 0, 0);
+    else if (r == EVT_BUTTON_SINGLE_CLICK) ui_send(UI_EV_PUSH, 0, 0, 0, 0);
+  }
+  // As on DipStick-H: with the ports on top, the jog's landscape UP is a step
+  // down the screen (+1). get_buttons() swaps them for 'config flip 1'.
+  int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
+  if (VNA_MODE(VNA_MODE_JOG_REVERSE)) d = -d;
+  if (d) {
+    ui_send(UI_EV_STEP, d, 1, 0, 0);
+    ui_jog_repeat(d);
+  }
 }
 
 static void ui_process_touch(void) {
   int status = ui_touch_check();
   if (status == EVT_TOUCH_PRESSED || status == EVT_TOUCH_DOWN) {
-    // Test screen: a tap redraws it. Wait for release so the
-    // next touch is seen as a new press.
-    touch_wait_release();
-    request_to_redraw(REDRAW_ALL);
+    int x, y;
+    ui_touch_portrait(&x, &y);
+    ui_send(UI_EV_TAP, 0, 0, x, y);
+    ui_draw();                                    // show it before the finger lifts
+    touch_wait_release();                         // then the next touch is a new press
   }
 }
 
