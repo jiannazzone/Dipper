@@ -14,9 +14,9 @@ ladder.
 
 ## Principles
 
-1. **Power on and pick a band.** Dipper boots into the band menu; picking a
-   band sweeps it, with its calibration, on the main SWR screen. Everything
-   else is one step away from that screen.
+1. **The menu is home.** Dipper boots into the menu, the root of every
+   screen. Its first row goes back to sweeping the band swept last, one push;
+   Band picks another. Back always goes up a level, towards the menu.
 2. **One answer first.** The biggest thing on the screen is the SWR, with a
    word that says what it means (GOOD, OK, HIGH, VERY HIGH). Details come
    after.
@@ -49,14 +49,17 @@ The same rules on every screen, so nothing has to be learned twice.
 | Input | Lists, tiles, keypads | Main screen | Tune |
 | --- | --- | --- | --- |
 | Jog up / down | Move the highlight (wraps at the ends) | Move the marker (stops at the ends) | Change the frequency |
-| Jog push | Choose the highlighted item | Open the menu | Change the step (1, 10, 100 kHz) |
-| Jog hold | Back | Marker back to the dip | Back |
+| Jog push | Choose the highlighted item | Marker back to the dip | Change the step (1, 10, 100 kHz) |
+| Jog hold | Back | Back to the menu | Back |
 | Tap | Choose | Tap the chart: marker there | − / STEP / + keys |
 
+- Hold is back on every screen; on the menu, the root, it does nothing.
 - Sub-screens have a title bar: **‹** goes back, **?** opens help for that
-  screen.
-- Soft keys sit along the bottom, at most three, the main action on the right
-  in the accent colour.
+  screen. The main screen has a status bar instead, and **‹ MENU** as its
+  third key.
+- Soft keys sit along the bottom, at most three. A screen with one main action
+  (MEASURE, DONE, USE IT ANYWAY) puts it on the right in the accent colour;
+  the main screen's keys (BAND, CAL, ‹ MENU) are all plain.
 - Settings has a jog direction setting (some people expect up to mean "lower
   in the list", others "higher frequency").
 
@@ -65,19 +68,18 @@ The same rules on every screen, so nothing has to be learned twice.
 ```
 first boot ──> touch calibration ──> generator chip ──┐
                                                        v
-power on ─────────────────────────────────────> band groups <───────────┐
-                                                HF VHF UHF              │
-                                                Other Custom            │
-                                                       │                │
-                                                       v                │
-                                   band tiles / custom range            │
-                                                       │                │
-                                                       v                │
-                                              MAIN SWR SCREEN           │
-                                     BAND ──────────────────────────────┘
-                                     CAL ──> calibrate: OPEN SHORT LOAD, saved
-                                     MENU (jog push) ──> Band  Calibrate  Tune
-                                                         All-HF scan  Settings  Help
+power on ──────────────────────────────────────────> MENU (the root)
+                                                       │
+   ┌──────────────┬──────────────┬─────────────────────┼───────────────┐
+   v              v              v                     v               v
+SWR: 20m        Band          All-HF scan        Calibrate All HF   Settings
+(last band)   groups, tiles   rows: a band ─┐    OPEN SHORT LOAD    touch cal,
+   │          / custom range                │                       About
+   v              v                         v
+   └─────> MAIN SWR SCREEN <────────────────┘
+           BAND (picker, back returns here)
+           CAL  (OPEN SHORT LOAD, saved)
+           ‹ MENU, or hold: back to the menu
 ```
 
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
@@ -92,7 +94,8 @@ power on ───────────────────────�
 - **Chart:** SWR across the sweep (band plus 30 % either side), the band
   shaded, a dashed 2:1 line, the dip dot and the marker line. Tap to move the
   marker.
-- **Keys:** BAND, CAL, MENU.
+- **Keys:** BAND, CAL, ‹ MENU (back up to the menu, as is a held jog). A jog
+  push puts the marker back on the dip.
 
 Quality words: GOOD up to 1.5, OK up to 2, HIGH up to 3, VERY HIGH above.
 
@@ -110,8 +113,8 @@ States to design for:
 
 ### Band picker ([#14](https://github.com/jiannazzone/Dipper/issues/14)) and custom range ([#15](https://github.com/jiannazzone/Dipper/issues/15))
 
-- Dipper powers up here, on the group tiles. Back (the chevron or a held jog)
-  goes to the main screen on the range swept before.
+- Opened from the menu (Band) or the main screen (BAND, or a tap on the band
+  name); back returns to whichever opened it.
 - Four group tiles (HF, VHF, UHF, Other), then a band tile grid, two columns.
 - Each band tile shows its name, range and "cal" when a calibration is saved
   for it.
@@ -147,8 +150,11 @@ Afterwards the range swept before comes back.
 
 ### Menu
 
-Opened by MENU or a jog push on the main screen: Band, Calibrate, All-HF scan,
-Calibrate All HF; Tune, Settings and Help join it as they are built.
+The root: Dipper powers up here, and back from the main screen, All-HF scan,
+Settings and Calibrate All HF comes here. Rows: **SWR: 20m** (back to sweeping
+the band swept last, with its range), Band, All-HF scan, Calibrate All HF,
+Settings; Tune and Help join it as they are built. A band's own calibration
+starts from CAL on the main screen, so the menu has no plain Calibrate.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
 
@@ -158,14 +164,15 @@ sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
 
-Short plain text per screen, from the title bar's **?**. Main screen help
-explains the dip, the marker and the keys.
+Short plain text per screen, from the title bar's **?**. The main screen has
+a status bar, not a title bar, so its help is the menu's Help row, which
+covers the menu and the main screen: the dip, the marker and the keys.
 
 ### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
 
 No saved Dipper config: touch calibration (two corner targets, then a check
 target), skippable with a jog push; then the generator chip, with "Not sure?
-Keep the default" (or detected, see Decisions); then the band menu. The
+Keep the default" (or detected, see Decisions); then the menu. The
 config is saved straight away.
 
 ## Visual system
@@ -229,8 +236,9 @@ these can come back later as a Menu item if people ask.
    Every calibration lives in flash, no card needed: a slot keeps the error
    terms at 51 points as half floats (660 B), 27 slots in 18 KB (#10). For an
    SWR 1.5 load that reads within 0.0003 of the full 101-point calibration.
-3. **Push opens the menu** on the main screen; hold returns the marker to the
-   dip.
+3. **Hold is back everywhere,** the main screen included (back to the menu);
+   there, push returns the marker to the dip. (Was: push opened the menu and
+   hold returned the marker, which made hold mean two things.)
 4. **One set of thresholds** for every band: GOOD up to 1.5, OK up to 2, HIGH
    up to 3, VERY HIGH above.
 5. **Battery as an icon with four bars,** plus a low warning, not a
@@ -248,10 +256,13 @@ these can come back later as a Menu item if people ask.
    ([#11](https://github.com/jiannazzone/Dipper/issues/11)). Until then
    first boot asks.
 
-8. **Power up into the band menu,** not straight into a sweep of the last
-   band. Someone handed the analyzer picks what they are checking before
-   seeing a number, and nothing needs to remember the last band through a
-   flat coin cell. (Replaces "power up sweeping the last band used", #19.)
+8. **The menu is the root, and Dipper powers up into it.** Dipper does
+   several jobs (one band, a scan, Tune, Settings), so the SWR screen is one
+   destination, not a home with everything hanging off it; back from it goes
+   up to the menu rather than landing in a sweep. The menu's first row resumes
+   the band swept last in one push, with nothing new to remember through a
+   flat coin cell. (Replaces powering up into the band menu, #19, which
+   replaced powering up sweeping the last band.)
 
 ### Still open
 
@@ -271,7 +282,7 @@ these can come back later as a Menu item if people ask.
 | Calibration wizard | [#16](https://github.com/jiannazzone/Dipper/issues/16) |
 | All-HF scan | [#17](https://github.com/jiannazzone/Dipper/issues/17) |
 | Settings, themes | [#18](https://github.com/jiannazzone/Dipper/issues/18) |
-| Power up into the band menu | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
+| Power up into the menu | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
 | First boot | [#20](https://github.com/jiannazzone/Dipper/issues/20) |
 | Tune mode | [#28](https://github.com/jiannazzone/Dipper/issues/28) |
 | Help pages | [#29](https://github.com/jiannazzone/Dipper/issues/29) |

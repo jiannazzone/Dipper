@@ -33,6 +33,6 @@ void screen_build(void);
 // An input event for the screen on show (it asks for a redraw if it changes)
 void screen_input(const ui_event_t *e);
 // measured[] holds a finished sweep
-void screen_sweep_done(void);
+bool screen_sweep_done(void);   // true if the screen on show draws the sweep
 // Draw the screen on show now, before a long job (ui.c; the simulator's own)
 void ui_draw_now(void);

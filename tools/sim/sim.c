@@ -229,9 +229,8 @@ int main(int argc, char **argv) {
   sim_cals[n_sim_cals].a = ALL_HF_START; sim_cals[n_sim_cals++].z = ALL_HF_STOP;
 
   set_band("20m");
-  shot("00-boot-band-menu");                           // power up: the band menu
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // HF
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // 20m, the band last swept
+  shot("00-boot-menu");                                // power up: the menu, "SWR: 20m" first
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // back to sweeping 20m
   shot("00b-boot-20m-sweeping");                       // no sweep yet
 
   sweep_antenna(14.12e6, 44, 20);                     // a 20 m dipole, dip in band
@@ -240,8 +239,8 @@ int main(int argc, char **argv) {
   shot("02-marker-jog");
   ev(UI_EV_TAP, 0, 0, 200, 220);
   shot("03-marker-tap");
-  ev(UI_EV_HOLD, 0, 0, 0, 0);
-  shot("04-hold-back-to-dip");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("04-push-back-to-dip");
 
   sweep_antenna(13.93e6, 44, 20);                     // too long: dip below the band
   shot("05-dip-below-band");
@@ -264,7 +263,7 @@ int main(int argc, char **argv) {
   set_band("70cm"); sim_sweep_points = 51;
   sweep_antenna(441e6, 50, 12);                       // 70 cm, 51 points: the marker
   shot("12-70cm-51-points");                          // comes back to point 50
-  ev(UI_EV_HOLD, 0, 0, 0, 0);
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
 
   select_range(1000000, 30000000); sim_sweep_points = 101;
   sweep_antenna(9.2e6, 55, 4);                        // a custom range, no band
@@ -311,6 +310,12 @@ int main(int argc, char **argv) {
   shot("29-other-bands");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
   shot("30-back-to-main");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu
+  ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // Band, from the menu
+  shot("30a-band-from-menu");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // back: the menu, Band highlighted
+  shot("30b-picker-back-to-menu");
+  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 20m
 
   // Calibration wizard: 20 m, with a wrong part on the way
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
@@ -379,28 +384,36 @@ int main(int argc, char **argv) {
   // Without the All HF calibration: bands with none of their own are starred
   for (int i = 0; i < n_sim_cals; i++)
     if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
-  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   for (int k = 0; k < 10; k++) sweep_efhw();
   shot("67-scan-no-cal");
   ev(UI_EV_TAP, 0, 0, 10, 10);                        // back: the menu, scan highlighted
   ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("68-cal-all-hf");                              // Calibrate All HF
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // cancel: the menu, back on 15m
+  shot("68a-cal-all-hf-cancelled");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Calibrate All HF again
   sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("69-cal-all-hf-done");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // back on 15m, now on All HF: CAL ~
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // DONE: the menu, back on 15m
+  shot("69b-menu-after-all-hf");
+  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 15m, now on All HF: CAL ~
   sweep_efhw();
   shot("70-main-15m-all-hf");
 
   // Settings: every row, the themes on the main screen, 75 ohm, About
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // menu
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu
   ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // up wraps to Settings
   shot("80-settings");
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Theme: Daylight
   shot("81-settings-daylight");
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the menu
+  shot("81b-menu-daylight");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the root: stays
+  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 20m
   shot("82-main-daylight");
   ev(UI_EV_TAP, 0, 0, 120, 300);                      // CAL, in Daylight
   shot("83-cal-daylight");
@@ -408,11 +421,11 @@ int main(int argc, char **argv) {
   sweep_constant(0.01, 0.005); sim_cal_status = 0;    // flat, no cal: the amber badge and FLAT
   shot("84-main-daylight-no-cal");
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
-  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: Night red
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_TAP, 0, 0, 120, 58);
   shot("85-main-night-red");
-  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("86-settings-night-red");
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
   ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
@@ -423,7 +436,7 @@ int main(int argc, char **argv) {
   if (touch_cals != 1) { printf("  FAIL touch calibration did not run\n"); fails++; }
   ev(UI_EV_TAP, 0, 0, 120, 300);                      // About
   shot("88-about");
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_TAP, 0, 0, 120, 58);
   sweep_antenna(14.12e6, 75, 20);                     // a 75 ohm antenna, at 75 ohm
   shot("89-main-75-ohm");
   if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
