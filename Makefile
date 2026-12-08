@@ -103,7 +103,7 @@ endif
 ifeq ($(TARGET),F303)
   PROJECT = H4
 else
-  PROJECT = H
+  PROJECT = Dipper-H
 endif
 
 # Imported source files and paths
