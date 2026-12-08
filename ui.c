@@ -352,9 +352,6 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
   request_to_redraw(REDRAW_BACKUP);
   // Custom processing after apply
   switch(idx) {
-#ifdef __USE_SERIAL_CONSOLE__
-    case VNA_MODE_CONNECTION: shell_reset_console(); break;
-#endif
 #ifdef __FLIP_DISPLAY__
     case VNA_MODE_FLIP_DISPLAY:
       lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));

@@ -92,8 +92,6 @@ static volatile vna_shellcmd_t  shell_function = 0;
 //#define ENABLE_BAND_COMMAND
 // Enable scan_bin command (need use ex scan in future)
 #define ENABLE_SCANBIN_COMMAND
-// Enable usart command
-#define ENABLE_USART_COMMAND
 // Enable config command
 #define ENABLE_CONFIG_COMMAND
 #ifdef __USE_SD_CARD__
@@ -283,18 +281,6 @@ static int  shell_read(void *buf, uint32_t size)        {return streamRead(shell
 //static void shell_put(uint8_t c)                      {streamPut(shell_stream, c);}
 //static uint8_t shell_getc(void)                       {return streamGet(shell_stream);}
 
-#ifdef __USE_SERIAL_CONSOLE__
-// Serial Shell commands output
-int serial_shell_printf(const char *fmt, ...)
-{
-  va_list ap;
-  int formatted_bytes;
-  va_start(ap, fmt);
-  formatted_bytes = chvprintf((BaseSequentialStream *)&SD1, fmt, ap);
-  va_end(ap);
-  return formatted_bytes;
-}
-#endif
 
 VNA_SHELL_FUNCTION(cmd_pause)
 {
@@ -348,9 +334,6 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __USE_SMOOTH__
     "avg|"
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
-    "connection|"
-#endif
 #ifdef __USE_BACKUP__
     "bk|"
 #endif
@@ -359,9 +342,6 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #endif
 #ifdef __DIGIT_SEPARATOR__
     "separator|"
-#endif
-#ifdef __SD_CARD_DUMP_TIFF__
-    "tif|"
 #endif
 #ifdef __USB_UID__
     "uid"
@@ -528,57 +508,6 @@ usage:
   shell_printf("usage: data [array]" VNA_SHELL_NEWLINE_STR);
 }
 
-#ifdef __CAPTURE_RLE8__
-void capture_rle8(void) {
-  static const struct {
-    uint16_t header;
-    uint16_t width, height;
-    uint8_t  bit_per_pixel, compression;
-  } screenshot_header = {
-    0x4D42,
-    LCD_WIDTH, LCD_HEIGHT,
-    8, 1
-  };
-
-  uint16_t size = sizeof(config._lcd_palette);
-  shell_write(&screenshot_header, sizeof(screenshot_header));      // write header
-  shell_write(&size, sizeof(uint16_t));                            // write palette block size
-  shell_write(config._lcd_palette, size);                          // write palette block
-  uint16_t *data  = &spi_buffer[32];                               // most bad pack situation increase on 1 byte every 128, so put not compressed data on 64 byte offset
-  for (int y = 0, idx = 0; y < LCD_HEIGHT; y++) {
-    lcd_read_memory(0, y, LCD_WIDTH, 1, data);                     // read in 16bpp format
-    for (int x = 0; x < LCD_WIDTH; x++) {                          // convert to palette mode
-      if (config._lcd_palette[idx] != data[x]) {                   // search color in palette
-        for (idx = 0; idx < MAX_PALETTE && config._lcd_palette[idx] != data[x]; idx++);
-        if (idx >= MAX_PALETTE) idx = 0;
-      }
-      ((uint8_t*)data)[x] = idx;                                   // put palette index
-    }
-    spi_buffer[0] = packbits((char *)data, (char *)&spi_buffer[1], LCD_WIDTH); // pack
-    shell_write(spi_buffer, spi_buffer[0] + sizeof(uint16_t));
-  }
-}
-#endif
-
-VNA_SHELL_FUNCTION(cmd_capture)
-{
-  (void)argc;
-  (void)argv;
-#ifdef __CAPTURE_RLE8__
-  if (argc > 0) { capture_rle8(); return; }
-#endif
-// Check buffer limits, if less possible reduce rows count
-#define READ_ROWS 2
-#if (SPI_BUFFER_SIZE*LCD_PIXEL_SIZE) < (LCD_RX_PIXEL_SIZE*LCD_WIDTH*READ_ROWS)
-#error "Low size of spi_buffer for cmd_capture"
-#endif
-  // read 2 row pixel time
-  for (int y = 0; y < LCD_HEIGHT; y += READ_ROWS) {
-    // use uint16_t spi_buffer[2048] (defined in ili9341) for read buffer
-    lcd_read_memory(0, y, LCD_WIDTH, READ_ROWS, (uint16_t *)spi_buffer);
-    shell_write(spi_buffer, READ_ROWS * LCD_WIDTH * sizeof(uint16_t));
-  }
-}
 
 #if 0
 VNA_SHELL_FUNCTION(cmd_gamma)
@@ -633,7 +562,6 @@ config_t config = {
   ._vbat_offset = 420,
   ._bandwidth = BANDWIDTH_1000,
   ._lcd_palette = LCD_DEFAULT_PALETTE,
-  ._serial_speed = SERIAL_DEFAULT_BITRATE,
   ._xtal_freq = XTALFREQ,
   ._band_mode = 0,
 };
@@ -1889,34 +1817,6 @@ VNA_SHELL_FUNCTION(cmd_threads)
 }
 #endif
 
-#ifdef __USE_SERIAL_CONSOLE__
-#ifdef ENABLE_USART_COMMAND
-VNA_SHELL_FUNCTION(cmd_usart_cfg)
-{
-  if (argc != 1) {
-//    shell_printf("usage: %s" VNA_SHELL_NEWLINE_STR "current: %u" VNA_SHELL_NEWLINE_STR, "usart_cfg {baudrate}", config._serial_speed);
-    shell_printf("Serial: %u baud" VNA_SHELL_NEWLINE_STR, config._serial_speed);
-    return;
-  }
-  uint32_t speed = my_atoui(argv[0]);
-  if (speed < 300) speed = 300;
-  shell_update_speed(speed);
-}
-
-VNA_SHELL_FUNCTION(cmd_usart)
-{
-  uint32_t time = MS2ST(200); // 200ms wait answer by default
-  if (argc == 0 || argc > 2 || VNA_MODE(VNA_MODE_CONNECTION)) return; // Not work in serial mode
-  if (argc == 2) time = MS2ST(my_atoui(argv[1]));
-  sdWriteTimeout(&SD1, (uint8_t *)argv[0], strlen(argv[0]), time);
-  sdWriteTimeout(&SD1, (uint8_t *)VNA_SHELL_NEWLINE_STR, sizeof(VNA_SHELL_NEWLINE_STR)-1, time);
-  uint32_t size;
-  uint8_t buffer[64];
-  while ((size = sdReadTimeout(&SD1, buffer, sizeof(buffer), time)))
-    streamWrite(&SDU1, buffer, size);
-}
-#endif
-#endif
 
 
 #ifdef ENABLE_SD_CARD_COMMAND
@@ -2066,7 +1966,6 @@ static const VNAShellCommand commands[] =
     {"save"        , cmd_save        , 0},
     {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
     {"edelay"      , cmd_edelay      , 0},
-    {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
     {"vbat"        , cmd_vbat        , 0},
     {"tcxo"        , cmd_tcxo        , 0},
     {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
@@ -2075,12 +1974,6 @@ static const VNAShellCommand commands[] =
 #endif
 #ifdef ENABLE_CONFIG_COMMAND
     {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-#endif
-#ifdef __USE_SERIAL_CONSOLE__
-#ifdef ENABLE_USART_COMMAND
-    {"usart_cfg"   , cmd_usart_cfg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"usart"       , cmd_usart       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-#endif
 #endif
 #ifdef ENABLE_VBAT_OFFSET_COMMAND
     {"vbat_offset" , cmd_vbat_offset , 0},
@@ -2133,80 +2026,6 @@ VNA_SHELL_FUNCTION(cmd_help)
  * VNA shell functions
  */
 
-// Check Serial connection requirements
-#ifdef __USE_SERIAL_CONSOLE__
-#if HAL_USE_SERIAL == FALSE
-#error "For serial console need HAL_USE_SERIAL as TRUE in halconf.h"
-#endif
-
-// Before start process command from shell, need select input stream
-#define PREPARE_STREAM shell_stream = VNA_MODE(VNA_MODE_CONNECTION) ? (BaseSequentialStream *)&SD1 : (BaseSequentialStream *)&SDU1;
-
-// Update Serial connection speed and settings
-void shell_update_speed(uint32_t speed){
-  config._serial_speed = speed;
-  // Update Serial speed settings
-  sdSetBaudrate(&SD1, speed);
-}
-
-// Check USB connection status
-static bool usb_IsActive(void){
-  return usbGetDriverStateI(&USBD1) == USB_ACTIVE;
-}
-
-// Reset shell I/O queue
-void shell_reset_console(void){
-  // Reset I/O queue over USB (for USB need also connect/disconnect)
-  if (usb_IsActive()){
-    if (VNA_MODE(VNA_MODE_CONNECTION))
-      sduDisconnectI(&SDU1);
-    else
-      sduConfigureHookI(&SDU1);
-  }
-  // Reset I/O queue over Serial
-  qResetI(&SD1.oqueue);
-  qResetI(&SD1.iqueue);
-  // Prepare I/O for shell_stream
-  PREPARE_STREAM;
-}
-
-// Check active connection for Shell
-static bool shell_check_connect(void){
-  // Serial connection always active
-  if (VNA_MODE(VNA_MODE_CONNECTION))
-    return true;
-  // USB connection can be USB_SUSPENDED
-  return usb_IsActive();
-}
-
-static void shell_init_connection(void){
-  osalThreadQueueObjectInit(&shell_thread);
-/*
- * Initializes and start serial-over-USB CDC driver SDU1, connected to USBD1
- */
-  sduObjectInit(&SDU1);
-  sduStart(&SDU1, &serusbcfg);
-  SerialConfig s_config = {config._serial_speed, 0, USART_CR2_STOP1_BITS, 0 };
-  sdStart(&SD1, &s_config);
-/*
- * Set Serial speed settings for SD1
- */
-  shell_update_speed(config._serial_speed);
-
-/*
- * Activates the USB driver and then the USB bus pull-up on D+.
- * Note, a delay is inserted in order to not have to disconnect the cable
- * after a reset.
- */
-  usbDisconnectBus(&USBD1);
-  chThdSleepMilliseconds(100);
-  usbStart(&USBD1, &usbcfg);
-  usbConnectBus(&USBD1);
-
-  shell_reset_console();
-}
-
-#else
 // Only USB console, shell_stream always on USB
 #define PREPARE_STREAM shell_stream = (BaseSequentialStream *)&SDU1;
 
@@ -2238,7 +2057,6 @@ static void shell_init_connection(void){
  */
   PREPARE_STREAM;
 }
-#endif
 
 static const VNAShellCommand *VNAShell_parceLine(char *line){
   // Parse and execute line

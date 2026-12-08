@@ -43,10 +43,6 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control
-#define __USE_SERIAL_CONSOLE__
-// Add RLE8 compression capture image format
-#define __CAPTURE_RLE8__
 // Allow flip display
 #define __FLIP_DISPLAY__
 // Use build in table for sin/cos calculation, allow save a lot of flash space , max sin/cos error = 4e-7
@@ -65,15 +61,6 @@
 // around 400-500 MHz (FIXME in its get_sweep_mask). Disable to halve sweep time
 // once single channel sweeps are checked on hardware.
 #define __SWEEP_CH1_DWELL__
-
-/*
- * Submodules defines
- */
-// If SD card enabled
-#ifdef __USE_SD_CARD__
-// Allow screenshots in TIFF format
-#define __SD_CARD_DUMP_TIFF__
-#endif
 
 /*
  * Hardware depends options for VNA
@@ -253,8 +240,6 @@ float    my_atof(const char *p);
 bool strcmpi(const char *t1, const char *t2);
 int get_str_index(const char *v, const char *list);
 int parse_line(char *line, char* args[], int max_cnt);
-void swap_bytes(uint16_t *buf, int size);
-int packbits(char *source, char *dest, int size);
 void _delay_8t(uint32_t cycles);
 inline void delayMicroseconds(uint32_t us) {_delay_8t(us*STM32_CORE_CLOCK/8);}
 inline void delayMilliseconds(uint32_t ms) {_delay_8t(ms*125*STM32_CORE_CLOCK);}
@@ -544,9 +529,6 @@ enum {
 #ifdef __USE_SMOOTH__
   VNA_MODE_SMOOTH,       // Smooth function (0: Geom, 1: Arith)
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
-  VNA_MODE_CONNECTION,   // Connection flag (0: USB, 1: SERIAL)
-#endif
 #ifdef __USE_BACKUP__
   VNA_MODE_BACKUP,       // Made backup settings (save some settings after power off)
 #endif
@@ -555,9 +537,6 @@ enum {
 #endif
 #ifdef __DIGIT_SEPARATOR__
   VNA_MODE_SEPARATOR,    // Comma or dot digit separator (0: dot, 1: comma)
-#endif
-#ifdef __SD_CARD_DUMP_TIFF__
-  VNA_MODE_TIFF,         // Save screenshot format (0: bmp, 1: tiff)
 #endif
 #ifdef __USB_UID__
   VNA_MODE_USB_UID       // Use unique serial string for USB
@@ -580,7 +559,7 @@ typedef struct config {
   uint8_t  _reserved0;
   uint8_t  _brightness;
   uint16_t _lcd_palette[MAX_PALETTE];
-  uint32_t _serial_speed;
+  uint32_t _reserved3;
   uint32_t _xtal_freq;
   uint32_t _reserved2;
   uint8_t  _band_mode;
@@ -612,10 +591,6 @@ typedef struct properties {
 extern config_t config;
 extern properties_t current_props;
 
-//
-// Shell config functions and macros for Serial connect, not used if Serial mode disabled
-void shell_update_speed(uint32_t speed);
-void shell_reset_console(void);
 void  set_electrical_delay(float seconds);
 
 // Redraw request flags, handled by the UI after each sweep thread cycle
