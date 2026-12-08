@@ -25,6 +25,7 @@
 #include "si5351.h"
 #include "nanovna.h"
 #include "screens.h"
+#include "dipper_build.h"
 
 #include <chprintf.h>
 #include <string.h>
@@ -118,13 +119,10 @@ static bool sweep_stale;
 // Sweep measured data (port 1, S11 only)
 float measured[1][SWEEP_POINTS_MAX][2];
 
-#undef VERSION
-#define VERSION "1.2.52"
-
 // Version text, sent by info command
 const char *info_about[]={
   "Board: " BOARD_NAME,
-  "Dipper " DIPPER_VERSION ": SWR analyzer for the NanoVNA-H",
+  "Dipper " DIPPER_VERSION " (" DIPPER_BUILD "): SWR analyzer for the NanoVNA-H",
   "  https://github.com/jiannazzone/Dipper",
   "2019-2024 Copyright @DiSlord (based on @edy555 source)",
   "Licensed under GPL.",
@@ -132,7 +130,7 @@ const char *info_about[]={
   "Donate support:",
 //  "  https://paypal.me/DiSlord",
   "  WebMoney: Z313822869119",
-  "Version: " VERSION " ["\
+  "Version: " NANOVNA_D_VERSION " ["\
   "p:"define_to_STR(SWEEP_POINTS_MAX)", "\
   "IF:"define_to_STR(FREQUENCY_IF_K)"k, "\
   "ADC:"define_to_STR(AUDIO_ADC_FREQ_K)"k, "\
@@ -1760,11 +1758,7 @@ VNA_SHELL_FUNCTION(cmd_stat)
 }
 #endif
 
-#ifndef VERSION
-#define VERSION "unknown"
-#endif
-
-const char NANOVNA_VERSION[] = VERSION;
+const char NANOVNA_VERSION[] = NANOVNA_D_VERSION;
 
 VNA_SHELL_FUNCTION(cmd_version)
 {
