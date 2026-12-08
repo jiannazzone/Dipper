@@ -73,9 +73,11 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT };
-static uint8_t screen = SCR_GROUPS;      // the screen on show: power up into the band menu
+static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
+static uint8_t picker_from = SCR_MENU;   // where the band picker goes back to
+static uint8_t cal_from = SCR_MAIN;      // where the calibration wizard goes back to
 static void go(uint8_t scr, int f);
 
 static bool have_sweep;                  // measured[] holds a finished sweep
@@ -287,25 +289,30 @@ static void main_build(void) {
   dt_text(CHART_X + CHART_W, CHART_Y + CHART_H + 3, &dt_font_tiny, C_DIM, DT_RIGHT, dt_strdup(a));
 
   // Keys
-  static const char *const key[3] = {"BAND", "CAL", "MENU"};
+  static const char *const key[3] = {"BAND", "CAL", DT_S_LSAQUO " MENU"};   // MENU: up to the menu
   for (int k = 0; k < 3; k++) {
     int kx = k * 81, kw = k == 2 ? DT_W - kx : 79;
-    dt_rect(kx, KEYS_Y, kw, KEYS_H, k == 2 ? C_ACCENT : C_KEY);
-    dt_text(kx + kw / 2, KEYS_Y + 13, &dt_font_bold, k == 2 ? C_ACCENT_FG : C_FG, DT_CENTER, key[k]);
+    dt_rect(kx, KEYS_Y, kw, KEYS_H, C_KEY);
+    dt_text(kx + kw / 2, KEYS_Y + 13, &dt_font_bold, C_FG, DT_CENTER, key[k]);
   }
 }
 
 static void open_cal(void);
 
-// The band picker, starting on the group of the band on show
-static void open_band_picker(void) {
+// The menu's rows (the root: Dipper powers up here)
+enum { MENU_SWR, MENU_BAND, MENU_SCAN, MENU_CAL_ALL_HF, MENU_SETTINGS, MENU_ROWS };
+
+// The band picker, starting on the group of the band on show; back goes to from
+static void open_band_picker(uint8_t from) {
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+  picker_from = from;
   go(SCR_GROUPS, b ? b->group : BAND_HF);
 }
+static void picker_back(void) { go(picker_from, picker_from == SCR_MENU ? MENU_BAND : 0); }
 
-// Jog: the marker; push: the menu; hold: the marker back to the dip.
-// Tap the chart: the marker there. BAND or the band name: the band picker.
-// CAL: the calibration wizard. MENU (or push): the menu.
+// Jog: the marker; push: the marker back to the dip; hold (or MENU): up to
+// the menu. Tap the chart: the marker there. BAND or the band name: the band
+// picker. CAL: the calibration wizard.
 static void main_input(const ui_event_t *e) {
   int n = sweep_points;
   switch (e->type) {
@@ -315,21 +322,21 @@ static void main_input(const ui_event_t *e) {
       break;
     }
     case UI_EV_PUSH:
-      go(SCR_MENU, 0);
-      return;
-    case UI_EV_HOLD:
       if (marker < 0) return;
       marker = -1;
       break;
+    case UI_EV_HOLD:
+      go(SCR_MENU, MENU_SWR);
+      return;
     case UI_EV_TAP:
       if (e->y >= CHART_Y - 8 && e->y < CHART_Y + CHART_H + 16 && e->x >= CHART_X - 8 && e->x < CHART_X + CHART_W + 8) {
         int m = ((e->x - CHART_X) * (n - 1) + (CHART_W - 1) / 2) / (CHART_W - 1);
         marker = m < 0 ? 0 : m >= n ? n - 1 : m;
         break;
       }
-      if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(); return; }
+      if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(SCR_MAIN); return; }
       if (e->y >= KEYS_Y && e->x < 160) { open_cal(); return; }
-      if (e->y >= KEYS_Y) go(SCR_MENU, 0);           // MENU
+      if (e->y >= KEYS_Y) go(SCR_MENU, MENU_SWR);    // MENU: up
       return;
     default:
       return;
@@ -359,6 +366,10 @@ static int list_step(int f, const ui_event_t *e, int n) {
 // Title bar: back chevron (tap it, or hold the jog), title
 static void title_bar(const char *title) {
   dt_rect(0, 0, DT_W, TITLE_H, C_PANEL);
+  if (!title) {                                    // the root: no way back, the name instead
+    dt_text(12, 5, &dt_font_head, C_ACCENT, DT_LEFT, "Dipper");
+    return;
+  }
   int16_t *xy = dt_points(3);
   if (xy) {
     xy[0] = 22; xy[1] = 9; xy[2] = 15; xy[3] = 16; xy[4] = 22; xy[5] = 23;
@@ -408,9 +419,9 @@ static void groups_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, 4); break;
     case UI_EV_PUSH: group = focus; go(SCR_BANDS, -1); return;
-    case UI_EV_HOLD: go(SCR_MAIN, 0); return;
+    case UI_EV_HOLD: picker_back(); return;
     case UI_EV_TAP:
-      if (title_back_hit(e)) { go(SCR_MAIN, 0); return; }
+      if (title_back_hit(e)) { picker_back(); return; }
       for (int g = 0; g < 4; g++) {
         int x = TILE_GAP + (g % 2) * (TILE_W + TILE_GAP), y = TITLE_H + TILE_GAP + (g / 2) * (GROUP_H + TILE_GAP);
         if (e->x >= x && e->x < x + TILE_W && e->y >= y && e->y < y + GROUP_H) { group = g; go(SCR_BANDS, -1); return; }
@@ -490,6 +501,7 @@ static freq_t cal_ret_f0, cal_ret_f1;
 
 static void open_cal(void) {
   cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false; cal_return = false;
+  cal_from = SCR_MAIN;
   go(SCR_CAL, 0);
 }
 
@@ -499,6 +511,7 @@ static void open_cal_all_hf(void) {
   select_range(ALL_HF_START, ALL_HF_STOP);
   open_cal();
   cal_return = true; cal_ret_f0 = a; cal_ret_f1 = z;
+  cal_from = SCR_MENU;
 }
 
 static bool sweep_is_all_hf(void) {
@@ -615,7 +628,7 @@ static void cal_back(void) {
     select_range(getFrequency(0), getFrequency(sweep_points - 1));
     have_sweep = false;
   }
-  go(SCR_MAIN, 0);
+  go(cal_from, cal_from == SCR_MENU ? MENU_CAL_ALL_HF : 0);
 }
 
 static void cal_input(const ui_event_t *e) {
@@ -662,41 +675,51 @@ static void cal_done_build(void) {
 static void cal_done_input(const ui_event_t *e) {
   if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y)) {
     if (cal_return) { select_range(cal_ret_f0, cal_ret_f1); have_sweep = false; }
-    go(SCR_MAIN, 0);
+    go(cal_from, cal_from == SCR_MENU ? MENU_CAL_ALL_HF : 0);
   }
 }
 
 //*******************************************************************************
-// Menu: everything that is not the main screen (doc/ui-plan.md). Tune,
+// Menu: the root, where Dipper powers up (doc/ui-plan.md). Tune,
 // Settings and Help join it with #28, #18 and #29.
 //*******************************************************************************
 #define ROW_H 52
 static void open_scan(void);
-static const char *const menu_label[] = {"Band", "Calibrate", "All-HF scan", "Calibrate All HF", "Settings"};
-static const char *const menu_note[]  = {"HF, VHF, UHF, Other", "OPEN, SHORT, LOAD for this band",
-                                         "best SWR in every HF band", "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own",
-                                         "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch"};
-#define MENU_ROWS 5
+static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "All-HF scan", "Calibrate All HF", "Settings"};
+static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "best SWR in every HF band",
+                                                  "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own",
+                                                  "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch"};
 
 static void menu_build(void) {
+  char s[40], a[16], b[16];
   dt_gfx_begin(C_BG);
-  title_bar("Menu");
+  title_bar(NULL);
   for (int r = 0; r < MENU_ROWS; r++) {
     int y = TITLE_H + r * ROW_H;
     if (r == focus) { dt_rect(0, y, DT_W, ROW_H, C_SEL); dt_rect(0, y, 3, ROW_H, C_ACCENT); }
-    dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
-    dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
+    if (r == MENU_SWR) {                            // back to the sweep: the band swept last
+      const band_t *bd = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
+      plot_printf(s, sizeof s, "SWR: %s", sweep_is_all_hf() ? "All HF" : bd ? bd->name : "Custom");
+      dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+      fmt_mhz_short(a, sizeof a, bd ? bd->lo : getFrequency(0));
+      fmt_mhz_short(b, sizeof b, bd ? bd->hi : getFrequency(sweep_points - 1));
+      plot_printf(s, sizeof s, "%s" DT_S_ENDASH "%s MHz", a, b);
+      dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+    } else {
+      dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
+      dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
+    }
     dt_hline(0, y + ROW_H - 1, DT_W, 1, C_PANEL);
   }
 }
 
 static void menu_choose(int r) {
   switch (r) {
-    case 0: open_band_picker(); break;
-    case 1: open_cal(); break;
-    case 2: open_scan(); break;
-    case 3: open_cal_all_hf(); break;
-    case 4: go(SCR_SETTINGS, 0); break;
+    case MENU_SWR:        go(SCR_MAIN, 0); break;
+    case MENU_BAND:       open_band_picker(SCR_MENU); break;
+    case MENU_SCAN:       open_scan(); break;
+    case MENU_CAL_ALL_HF: open_cal_all_hf(); break;
+    case MENU_SETTINGS:   go(SCR_SETTINGS, 0); break;
   }
 }
 
@@ -704,9 +727,7 @@ static void menu_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, MENU_ROWS); break;
     case UI_EV_PUSH: menu_choose(focus); return;
-    case UI_EV_HOLD: go(SCR_MAIN, 0); return;
-    case UI_EV_TAP:
-      if (title_back_hit(e)) { go(SCR_MAIN, 0); return; }
+    case UI_EV_TAP:                                 // the root: hold and the title bar do nothing
       if (e->y >= TITLE_H && e->y < TITLE_H + MENU_ROWS * ROW_H) menu_choose((e->y - TITLE_H) / ROW_H);
       return;
     default: return;
@@ -822,9 +843,9 @@ static void scan_input(const ui_event_t *e) {
       if (focus == scan_n) scan_key();
       else if (focus < scan_at || scan_at == scan_n) scan_open_band(focus);
       return;
-    case UI_EV_HOLD: scan_stop(); go(SCR_MENU, 2); return;
+    case UI_EV_HOLD: scan_stop(); go(SCR_MENU, MENU_SCAN); return;
     case UI_EV_TAP:
-      if (title_back_hit(e)) { scan_stop(); go(SCR_MENU, 2); return; }
+      if (title_back_hit(e)) { scan_stop(); go(SCR_MENU, MENU_SCAN); return; }
       if (e->y >= KEYS_Y) { scan_key(); return; }
       if (e->y >= SCAN_Y && e->y < SCAN_Y + scan_n * SCAN_ROW_H) {
         int k = (e->y - SCAN_Y) / SCAN_ROW_H;
@@ -889,9 +910,9 @@ static void settings_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, SET_ROWS); break;
     case UI_EV_PUSH: settings_change(focus); return;
-    case UI_EV_HOLD: go(SCR_MENU, 4); return;
+    case UI_EV_HOLD: go(SCR_MENU, MENU_SETTINGS); return;
     case UI_EV_TAP:
-      if (title_back_hit(e)) { go(SCR_MENU, 4); return; }
+      if (title_back_hit(e)) { go(SCR_MENU, MENU_SETTINGS); return; }
       if (e->y >= TITLE_H && e->y < TITLE_H + SET_ROWS * SET_ROW_H) {
         focus = (e->y - TITLE_H) / SET_ROW_H;
         settings_change(focus);
