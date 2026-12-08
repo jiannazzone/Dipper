@@ -4,9 +4,6 @@
 /build*/
 /build.log
 test
-python
-*.py
-*.ipynb
 TAGS
 .emacs-dirvars
 *png

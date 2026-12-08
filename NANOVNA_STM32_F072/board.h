@@ -55,8 +55,8 @@
 #define GPIOA_XP				6
 #define GPIOA_YP				7
 #define GPIOA_MCO				8
-#define GPIOA_USART1_TX         9
-#define GPIOA_USART1_RX	        10
+#define GPIOA_PIN9               9 // header pin, unused (was the USART1 console TX)
+#define GPIOA_PIN10             10 // header pin, unused (was the USART1 console RX)
 #define GPIOA_USB_DM            11
 #define GPIOA_USB_DP            12
 #define GPIOA_JTMS              13
@@ -121,8 +121,8 @@
  * PA6  - GPIOA_XP
  * PA7  - GPIOA_YP
  * PA8  - MCO                       (alternate 0).
- * PA9  - USART1_TX                 (alternate 1).
- * PA10 - USART1_RX	                (alternate 1).
+ * PA9  - GPIOA_PIN9                (input pulldown, header pin, unused).
+ * PA10 - GPIOA_PIN10               (input pulldown, header pin, unused).
  * PA11 - USB_DM                    (alternate 14).
  * PA12 - USB_DP                    (alternate 14).
  * PA13 - SWDIO                     (alternate 0).
@@ -138,8 +138,8 @@
                                      PIN_MODE_ANALOG(GPIOA_XP) |           \
                                      PIN_MODE_ANALOG(GPIOA_YP) |           \
                                      PIN_MODE_ALTERNATE(GPIOA_MCO) |       \
-                                     PIN_MODE_ALTERNATE(GPIOA_USART1_TX) | \
-                                     PIN_MODE_ALTERNATE(GPIOA_USART1_RX) | \
+                                     PIN_MODE_INPUT(GPIOA_PIN9) |          \
+                                     PIN_MODE_INPUT(GPIOA_PIN10) |         \
                                      PIN_MODE_ALTERNATE(GPIOA_USB_DM) |    \
                                      PIN_MODE_ALTERNATE(GPIOA_USB_DP) |    \
                                      PIN_MODE_ALTERNATE(GPIOA_JTMS) |      \
@@ -154,8 +154,8 @@
                                      PIN_OTYPE_PUSHPULL(GPIOA_XP) |        \
                                      PIN_OTYPE_PUSHPULL(GPIOA_YP) |        \
                                      PIN_OTYPE_PUSHPULL(GPIOA_MCO) |       \
-                                     PIN_OTYPE_PUSHPULL(GPIOA_USART1_TX) | \
-                                     PIN_OTYPE_PUSHPULL(GPIOA_USART1_RX) | \
+                                     PIN_OTYPE_PUSHPULL(GPIOA_PIN9) |      \
+                                     PIN_OTYPE_PUSHPULL(GPIOA_PIN10) |     \
                                      PIN_OTYPE_PUSHPULL(GPIOA_USB_DM) |    \
                                      PIN_OTYPE_PUSHPULL(GPIOA_USB_DP) |    \
                                      PIN_OTYPE_PUSHPULL(GPIOA_JTMS) |      \
@@ -170,8 +170,8 @@
                                      PIN_OSPEED_2M(GPIOA_XP) |             \
                                      PIN_OSPEED_2M(GPIOA_YP) |             \
                                      PIN_OSPEED_100M(GPIOA_MCO) |          \
-                                     PIN_OSPEED_100M(GPIOA_USART1_TX) |    \
-                                     PIN_OSPEED_100M(GPIOA_USART1_RX) |    \
+                                     PIN_OSPEED_2M(GPIOA_PIN9) |           \
+                                     PIN_OSPEED_2M(GPIOA_PIN10) |          \
                                      PIN_OSPEED_100M(GPIOA_USB_DM) |       \
                                      PIN_OSPEED_100M(GPIOA_USB_DP) |       \
                                      PIN_OSPEED_100M(GPIOA_JTMS) |         \
@@ -186,8 +186,8 @@
                                      PIN_PUPDR_FLOATING(GPIOA_XP) |        \
                                      PIN_PUPDR_FLOATING(GPIOA_YP) |        \
                                      PIN_PUPDR_PULLUP(GPIOA_MCO) |         \
-                                     PIN_PUPDR_FLOATING(GPIOA_USART1_TX) | \
-                                     PIN_PUPDR_FLOATING(GPIOA_USART1_RX) | \
+                                     PIN_PUPDR_PULLDOWN(GPIOA_PIN9) |      \
+                                     PIN_PUPDR_PULLDOWN(GPIOA_PIN10) |     \
                                      PIN_PUPDR_FLOATING(GPIOA_USB_DM) |    \
                                      PIN_PUPDR_FLOATING(GPIOA_USB_DP) |    \
                                      PIN_PUPDR_PULLDOWN(GPIOA_JTMS) |      \
@@ -202,8 +202,8 @@
                                      PIN_ODR_HIGH(GPIOA_XP) |              \
                                      PIN_ODR_HIGH(GPIOA_YP) |              \
                                      PIN_ODR_HIGH(GPIOA_MCO) |             \
-                                     PIN_ODR_LOW(GPIOA_USART1_TX) |        \
-                                     PIN_ODR_LOW(GPIOA_USART1_RX) |        \
+                                     PIN_ODR_LOW(GPIOA_PIN9) |             \
+                                     PIN_ODR_LOW(GPIOA_PIN10) |            \
                                      PIN_ODR_HIGH(GPIOA_USB_DM) |          \
                                      PIN_ODR_HIGH(GPIOA_USB_DP) |          \
                                      PIN_ODR_HIGH(GPIOA_JTMS) |            \
@@ -218,8 +218,8 @@
                                      PIN_AFIO_AF(GPIOA_XP, 0) |            \
                                      PIN_AFIO_AF(GPIOA_YP, 0))
 #define VAL_GPIOA_AFRH              (PIN_AFIO_AF(GPIOA_MCO, 0) |           \
-                                     PIN_AFIO_AF(GPIOA_USART1_TX, 1) |     \
-                                     PIN_AFIO_AF(GPIOA_USART1_RX, 1) |     \
+                                     PIN_AFIO_AF(GPIOA_PIN9, 0) |          \
+                                     PIN_AFIO_AF(GPIOA_PIN10, 0) |         \
                                      PIN_AFIO_AF(GPIOA_USB_DM, 0) |        \
                                      PIN_AFIO_AF(GPIOA_USB_DP, 0) |        \
                                      PIN_AFIO_AF(GPIOA_JTMS, 0) |          \
