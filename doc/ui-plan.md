@@ -153,7 +153,7 @@ Afterwards the range swept before comes back.
 The root: Dipper powers up here, and back from the main screen, All-HF scan,
 Settings and Calibrate All HF comes here. Rows: **SWR: 20m** (back to sweeping
 the band swept last, with its range), Band, All-HF scan, Calibrate All HF,
-Settings; Tune and Help join it as they are built. A band's own calibration
+Settings, Help; Tune joins it with #28. A band's own calibration
 starts from CAL on the main screen, so the menu has no plain Calibrate.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
@@ -164,9 +164,12 @@ sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
 
-Short plain text per screen, from the title bar's **?**. The main screen has
-a status bar, not a title bar, so its help is the menu's Help row, which
-covers the menu and the main screen: the dip, the marker and the keys.
+A few short lines per screen, one fact each (no paragraphs), from the **?** at the right of its title bar
+(band picker, calibration, All-HF scan, Settings). Menu, Help lists every
+page, so the main screen's (it has a status bar, not a title bar) and the
+menu's are there, and the jog reaches them all. Back returns to the screen
+the page was opened from. The texts sit in one table in `screens.c`; make
+sim fails a page that runs off the screen.
 
 ### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
 
@@ -213,9 +216,8 @@ capacitor), end-fed half-waves (the transformer moves the dip), beams (the
 driven element interacts), and anything matched by a tuner or network. And the
 SWR dip is not exactly resonance when R is not 50 Ω.
 
-So Dipper states the fact ("Dip 140 kHz below the band") and help explains
-that, for a simple dipole or vertical, a dip below the band usually means the
-antenna is too long. No percentages.
+So Dipper states the fact ("Dip 140 kHz below the band") and leaves what it
+means for the antenna to the person. No percentages.
 
 ## Not carried over from DipStick-H
 
