@@ -261,8 +261,11 @@ these can come back later as a Menu item if people ask.
    50-900 MHz with each plan, reading the reference channel's level, counts
    dropouts (points 12 dB under the plan's upper quartile), and takes the most
    demanding plan that runs cleanly (SWC5351, then MS5351, then Si5351). It
-   shows the three level curves with the verdict, and USE sets it. Without a
-   clean plan it says it can't tell and the list is there.
+   shows the three level curves with the verdict ("Runs cleanly with
+   MS5351"), and USE sets it. It finds which plans the chip runs, not which
+   chip it is: many Si5351s run past their rated PLL range, and then run the
+   MS5351's plan cleanly too, so past Si5351 it adds "Odd readings when hot
+   or cold? Try Si5351." Without a clean plan the list is there.
 
 8. **The menu is the root, and Dipper powers up into it.** Dipper does
    several jobs (one band, a scan, Tune, Settings), so the SWR screen is one
@@ -275,9 +278,11 @@ these can come back later as a Menu item if people ask.
 ### Still open
 
 - **Generator check thresholds.** The 12 dB dropout rule and "most demanding
-  clean plan" come from how the plans differ, tried on one H so far. Check
-  them on boards with each chip. The config default (used only until first
-  boot asks) is MS5351.
+  clean plan" come from how the plans differ. First H tried (thought to be an
+  Si5351): Si5351 and MS5351 plans 0 dropouts, SWC5351 71: "Runs cleanly
+  with MS5351". Check boards with each chip, and whether an Si5351 on the
+  MS5351 plan holds lock when hot or cold. The config default (used only
+  until first boot asks) is MS5351.
 
 ## Issues
 

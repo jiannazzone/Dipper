@@ -486,7 +486,7 @@ int main(int argc, char **argv) {
   ev(UI_EV_TAP, 0, 0, 125, 196);                      // on target
   shot("95-generator-chip");                          // CHECK FOR ME highlighted
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // the check
-  shot("96-generator-check-si5351");                  // looks like the Si5351
+  shot("96-generator-check-si5351");                  // runs cleanly with Si5351
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // USE Si5351: saved, the menu
   shot("97-first-boot-done-menu");
   // The check on an MS5351 board: the Si5351 and MS5351 plans both run, the

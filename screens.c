@@ -1137,7 +1137,7 @@ static void gen_check_build(void) {
   int top = -127;
   for (int m = 0; m < 3; m++) for (int i = 0; i < GEN_TEST_POINTS; i++) if (gen_db[m][i] > top) top = gen_db[m][i];
   for (int m = 0; m < 3; m++) {
-    int y0 = 38 + m * 64, cy = y0 + 16, ch = 44;
+    int y0 = 36 + m * 60, cy = y0 + 16, ch = 40;
     dt_text(10, y0, &dt_font_bold, m == gen_best ? C_GOOD : C_FG, DT_LEFT, gen_name[m]);
     plot_printf(s, sizeof s, gen_drops[m] == 1 ? "1 dropout" : "%d dropouts", gen_drops[m]);
     dt_text(DT_W - 10, y0 + 1, &dt_font_small, gen_drops[m] ? C_HIGH : C_DIM, DT_RIGHT, dt_strdup(s));
@@ -1153,16 +1153,18 @@ static void gen_check_build(void) {
     }
     dt_polyline(xy, n, 1, m == gen_best ? C_GOOD : C_ACCENT);
   }
-  dt_text(8, 230, &dt_font_tiny, C_DIM, DT_LEFT, "50");
-  dt_text(DT_W / 2, 230, &dt_font_tiny, C_DIM, DT_CENTER, "MHz");
-  dt_text(232, 230, &dt_font_tiny, C_DIM, DT_RIGHT, "900");
-  if (gen_best >= 0) {
-    plot_printf(s, sizeof s, "Looks like the %s", gen_name[gen_best]);
-    dt_text(10, 246, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+  dt_text(8, 214, &dt_font_tiny, C_DIM, DT_LEFT, "50");
+  dt_text(DT_W / 2, 214, &dt_font_tiny, C_DIM, DT_CENTER, "MHz");
+  dt_text(232, 214, &dt_font_tiny, C_DIM, DT_RIGHT, "900");
+  if (gen_best >= 0) {                               // which settings run, not which chip it is
+    plot_printf(s, sizeof s, "Runs cleanly with %s", gen_name[gen_best]);
+    dt_text(10, 232, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+    if (gen_best != 0)                               // past an Si5351's rating, if that is what it is
+      dt_text(10, 254, &dt_font_small, C_DIM, DT_LEFT, "Odd readings when hot or cold? Try Si5351.");
     plot_printf(s, sizeof s, "USE %s", gen_name[gen_best]);
     soft_key(0, DT_W, dt_strdup(s), true, false);
   } else {
-    dt_text(10, 246, &dt_font_head, C_OK, DT_LEFT, "Can't tell");
+    dt_text(10, 232, &dt_font_head, C_OK, DT_LEFT, "No setting runs cleanly");
     soft_key(0, DT_W, "PICK ONE", false, false);
   }
 }
