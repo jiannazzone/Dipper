@@ -22,7 +22,7 @@
 #define GEN_TEST_POINTS    101                  // nanovna.h
 #define GEN_TEST_START     50000000U            // nanovna.h
 #define GEN_TEST_STOP      900000000U           // nanovna.h
-#define DIPPER_VERSION     "0.1.0-dev"
+#define DIPPER_VERSION     "0.1.0-alpha.1"
 #define DIPPER_BUILD       "sim"
 
 typedef uint32_t freq_t;

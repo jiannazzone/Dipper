@@ -1768,7 +1768,7 @@ static const char *const help_text[HELP_TOPICS] = {
   // HELP_BAND
   "Pick a group, then a band.\n\n"
   "cal: the band has its own calibration\n\n"
-  "CAL ~: using All HF\n\n"
+  "CAL ~: from a wider calibration\n\n"
   "NO CAL: not calibrated",
   // HELP_CAL
   "Menu, Calibrate: every band or a group in one pass, or one band.\n\n"
