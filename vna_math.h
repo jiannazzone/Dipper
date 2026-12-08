@@ -79,11 +79,6 @@ float vna_modff(float x, float *iptr);
 #define vna_modff        modff
 #endif
 
-// fft
-void fft(float array[][2], const uint8_t dir);
-#define fft_forward(array) fft(array, 0)
-#define fft_inverse(array) fft(array, 1)
-
 // Return sin/cos value, angle have range 0.0 to 1.0 (0 is 0 degree, 1 is 360 degree)
 void vna_sincosf(float angle, float * pSinVal, float * pCosVal);
 

@@ -49,12 +49,10 @@
 #define __CAPTURE_RLE8__
 // Allow flip display
 #define __FLIP_DISPLAY__
-// Use build in table for sin/cos calculation, allow save a lot of flash space (this table also use for FFT), max sin/cos error = 4e-7
+// Use build in table for sin/cos calculation, allow save a lot of flash space , max sin/cos error = 4e-7
 #define __VNA_USE_MATH_TABLES__
 // Use custom fast/compact approximation for some math functions in calculations (vna_ ...), use it carefully
 #define __USE_VNA_MATH__
-// Use cache for window function used by FFT (but need FFT_SIZE*sizeof(float) RAM)
-//#define USE_FFT_WINDOW_BUFFER
 // Enable data smooth option
 #define __USE_SMOOTH__
 // Enable optional change digit separator for locales (dot or comma, need for correct work some external software)
@@ -62,8 +60,11 @@
 // Use table for frequency list (if disabled use real time calc)
 //#define __USE_FREQ_TABLE__
 // Enable DSP instruction (support only by Cortex M4 and higher)
-// Add Z normalization feature
-//#define __VNA_Z_RENORMALIZATION__
+// Port 2 is not used, but keep NanoVNA-D's channel 1 measure time in each sweep point.
+// NanoVNA-D always swept both channels: sweeping only channel 0 showed glitches
+// around 400-500 MHz (FIXME in its get_sweep_mask). Disable to halve sweep time
+// once single channel sweeps are checked on hardware.
+#define __SWEEP_CH1_DWELL__
 
 /*
  * Submodules defines
@@ -203,40 +204,26 @@ typedef uint32_t freq_t;
 #define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
 #endif
 
-extern float measured[2][SWEEP_POINTS_MAX][2];
+extern float measured[1][SWEEP_POINTS_MAX][2]; // S11 only
 
-#define CAL_TYPE_COUNT  5
+// OPEN / SHORT / LOAD calibration on port 1
+#define CAL_TYPE_COUNT  3
 #define CAL_LOAD        0
 #define CAL_OPEN        1
 #define CAL_SHORT       2
-#define CAL_THRU        3
-#define CAL_ISOLN       4
 
 #define CALSTAT_LOAD (1<<0)
 #define CALSTAT_OPEN (1<<1)
 #define CALSTAT_SHORT (1<<2)
-#define CALSTAT_THRU (1<<3)
-#define CALSTAT_ISOLN (1<<4)
-#define CALSTAT_ES (1<<5)
-#define CALSTAT_ER (1<<6)
-#define CALSTAT_ET (1<<7)
+#define CALSTAT_ES (1<<3)
+#define CALSTAT_ER (1<<4)
 #define CALSTAT_ED CALSTAT_LOAD
-#define CALSTAT_EX CALSTAT_ISOLN
-#define CALSTAT_APPLY (1<<8)
-#define CALSTAT_INTERPOLATED (1<<9)
-#define CALSTAT_ENHANCED_RESPONSE (1<<10)
+#define CALSTAT_APPLY (1<<5)
+#define CALSTAT_INTERPOLATED (1<<6)
 
 #define ETERM_ED 0 /* error term directivity */
 #define ETERM_ES 1 /* error term source match */
 #define ETERM_ER 2 /* error term refrection tracking */
-#define ETERM_ET 3 /* error term transmission tracking */
-#define ETERM_EX 4 /* error term isolation */
-
-#if   SWEEP_POINTS_MAX <= 256
-#define FFT_SIZE   256
-#elif SWEEP_POINTS_MAX <= 512
-#define FFT_SIZE   512
-#endif
 
 void cal_collect(uint16_t type);
 void cal_done(void);
@@ -546,22 +533,9 @@ enum {
 #define MAX_PALETTE     32
 
 // properties flags
-#define DOMAIN_MODE             (1<<0)
-#define DOMAIN_FREQ             (0<<0)
-#define DOMAIN_TIME             (1<<0)
-// Time domain function
-#define TD_FUNC                 (0b11<<1)
-#define TD_FUNC_BANDPASS        (0b00<<1)
-#define TD_FUNC_LOWPASS_IMPULSE (0b01<<1)
-#define TD_FUNC_LOWPASS_STEP    (0b10<<1)
-// Time domain window
-#define TD_WINDOW               (0b11<<3)
-#define TD_WINDOW_NORMAL        (0b00<<3)
-#define TD_WINDOW_MINIMUM       (0b01<<3)
-#define TD_WINDOW_MAXIMUM       (0b10<<3)
 // Sweep mode
-#define TD_START_STOP           (0<<0)
-#define TD_CENTER_SPAN          (1<<6)
+#define SWEEP_START_STOP        (0<<0)
+#define SWEEP_CENTER_SPAN       (1<<6)
 
 //
 // config.vna_mode flags (16 bit field)
@@ -621,18 +595,15 @@ typedef struct properties {
   freq_t   _cal_frequency0;      // calibration start frequency
   freq_t   _cal_frequency1;      // calibration stop frequency
   freq_t   _var_freq;            // frequency step by leveler (0 for auto)
-  uint16_t _mode;                // timed domain option flag and some others flags
+  uint16_t _mode;                // sweep mode flags (SWEEP_CENTER_SPAN)
   uint16_t _sweep_points;        // points used in measure sweep
   uint8_t  _power;               // 0 ... 3 current output power settings
   uint8_t  _cal_power;           // 0 ... 3 Power used in calibration
   uint16_t _cal_sweep_points;    // points used in calibration
   uint16_t _cal_status;          // calibration data collected flags
   uint8_t  _reserved;
-  uint8_t  _velocity_factor;     // 0 .. 100 %
-  float    _electrical_delay[2]; // delays for S11 and S21 traces in seconds
-  float    _s21_offset;          // additional external attenuator for S21 measures
-  float    _portz;               // Used for port-z renormalization
-  float    _cal_load_r;          // Used as calibration standard LOAD R value (calculated in renormalization procedure)
+  uint8_t  _reserved2;
+  float    _electrical_delay;    // S11 delay (port extension) in seconds
   uint32_t _reserved1[7];
   float    _cal_data[CAL_TYPE_COUNT][SWEEP_POINTS_MAX][2]; // Put at the end for faster access to others data from struct
   uint32_t checksum;
@@ -645,8 +616,7 @@ extern properties_t current_props;
 // Shell config functions and macros for Serial connect, not used if Serial mode disabled
 void shell_update_speed(uint32_t speed);
 void shell_reset_console(void);
-void  set_electrical_delay(int ch, float seconds);
-void set_s21_offset(float offset);
+void  set_electrical_delay(float seconds);
 
 // Redraw request flags, handled by the UI after each sweep thread cycle
 #define REDRAW_PLOT       (1<< 0) // New sweep data
@@ -877,24 +847,14 @@ extern uint16_t lastsaveid;
 #define cal_power           current_props._cal_power
 #define cal_status          current_props._cal_status
 #define cal_data            current_props._cal_data
-#define electrical_delayS11 current_props._electrical_delay[0]
-#define electrical_delayS21 current_props._electrical_delay[1]
-#define s21_offset          current_props._s21_offset
-#define velocity_factor     current_props._velocity_factor
-#ifdef __VNA_Z_RENORMALIZATION__
- #define cal_load_r         current_props._cal_load_r
-#else
- #define cal_load_r         50.0f
-#endif
+#define electrical_delayS11 current_props._electrical_delay
 
 #define props_mode          current_props._mode
-#define domain_window      (props_mode&TD_WINDOW)
-#define domain_func        (props_mode&TD_FUNC)
 
-#define FREQ_STARTSTOP()       {props_mode&=~TD_CENTER_SPAN;}
-#define FREQ_CENTERSPAN()      {props_mode|= TD_CENTER_SPAN;}
-#define FREQ_IS_STARTSTOP()  (!(props_mode&TD_CENTER_SPAN))
-#define FREQ_IS_CENTERSPAN()   (props_mode&TD_CENTER_SPAN)
+#define FREQ_STARTSTOP()       {props_mode&=~SWEEP_CENTER_SPAN;}
+#define FREQ_CENTERSPAN()      {props_mode|= SWEEP_CENTER_SPAN;}
+#define FREQ_IS_STARTSTOP()  (!(props_mode&SWEEP_CENTER_SPAN))
+#define FREQ_IS_CENTERSPAN()   (props_mode&SWEEP_CENTER_SPAN)
 #define FREQ_IS_CW()           (frequency0 == frequency1)
 
 #define VNA_MODE(idx)        (config._vna_mode&(1<<idx))
