@@ -429,7 +429,7 @@ static void ui_draw_test_screen(void) {
 
   // Status bar
   dt_rect(0, 0, DT_W, 24, C_PANEL);
-  dt_text(8, 2, &dt_font_big, C_ACCENT, DT_LEFT, "Dipper");
+  dt_text(8, 2, &dt_font_head, C_ACCENT, DT_LEFT, "Dipper");
   dt_text(DT_W - 8, 5, &dt_font_small, C_DIM, DT_RIGHT, DIPPER_VERSION);
 
   // Lowest SWR in the sweep
@@ -439,30 +439,30 @@ static void ui_draw_test_screen(void) {
   float swr = ui_swr(dip);
   dt_text(10, 32, &dt_font_small, C_DIM, DT_LEFT, "LOWEST SWR");
   if (!ui_have_sweep) {
-    dt_text(10, 56, &dt_font_title, C_FG, DT_LEFT, "Sweeping...");
+    dt_text(10, 60, &dt_font_head, C_FG, DT_LEFT, "Sweeping" DT_S_ELLIPSIS);
   } else {
-    if (swr >= 10.0f) dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, "HI");
+    if (swr >= 10.0f) dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, ">10");
     else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
     const char *word = swr <= 1.5f ? "GOOD" : swr <= 2.0f ? "OK" : swr <= 3.0f ? "HIGH" : "VERY HIGH";
     const char *note = swr <= 1.5f ? "under 1.5:1" : swr <= 2.0f ? "under 2:1" : swr <= 3.0f ? "over 2:1" : "over 3:1";
     dt_color_t qc = swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_OK : C_HIGH;
-    dt_text(DT_W - 10, 58, &dt_font_big, qc, DT_RIGHT, word);
+    dt_text(DT_W - 10, 58, &dt_font_head, qc, DT_RIGHT, word);
     dt_text(DT_W - 10, 78, &dt_font_small, C_DIM, DT_RIGHT, note);
     plot_printf(s, sizeof s, "at %.3f MHz", getFrequency(dip) / 1e6f);
-    dt_text(10, 106, &dt_font_big, C_FG, DT_LEFT, dt_strdup(s));
+    dt_text(10, 106, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
   }
 
   // Sweep and calibration
   plot_printf(s, sizeof s, "%.3f to %.3f MHz, %d points", getFrequency(0) / 1e6f, getFrequency(n - 1) / 1e6f, n);
   dt_text(10, 130, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
   bool cal = cal_status & CALSTAT_APPLY;
-  dt_text(10, 146, &dt_font_bodyb, cal ? C_GOOD : C_OK, DT_LEFT, cal ? "CAL ON" : "NO CAL");
+  dt_text(10, 146, &dt_font_bold, cal ? C_GOOD : C_OK, DT_LEFT, cal ? "CAL ON" : "NO CAL");
 
   // SWR chart
   const int cx = 8, cy = 166, cw = 224, ch = 110;
   dt_frame(cx, cy, cw, ch, 1, C_GRID);
   dt_hdash(cx + 1, ui_chart_y(2.0f, cy + 1, ch - 2), cw - 2, 1, 3, 3, C_GRID);
-  dt_text(cx + 4, ui_chart_y(2.0f, cy + 1, ch - 2) - 15, &dt_font_small, C_DIM, DT_LEFT, "2:1");
+  dt_text(cx + 4, ui_chart_y(2.0f, cy + 1, ch - 2) - 12, &dt_font_tiny, C_DIM, DT_LEFT, "2:1");
   int16_t *xy = ui_have_sweep ? dt_points(n) : NULL;
   if (xy) {
     for (int i = 0; i < n; i++) {
