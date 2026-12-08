@@ -57,8 +57,9 @@ The same rules on every screen, so nothing has to be learned twice.
 - Sub-screens have a title bar: **‹** goes back, **?** opens help for that
   screen. The main screen has a status bar instead, and **‹ MENU** as its
   third key.
-- Soft keys sit along the bottom, at most three, the main action on the right
-  in the accent colour.
+- Soft keys sit along the bottom, at most three. A screen with one main action
+  (MEASURE, DONE, USE IT ANYWAY) puts it on the right in the accent colour;
+  the main screen's keys (BAND, CAL, ‹ MENU) are all plain.
 - Settings has a jog direction setting (some people expect up to mean "lower
   in the list", others "higher frequency").
 
@@ -163,8 +164,9 @@ sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
 
-Short plain text per screen, from the title bar's **?**. Main screen help
-explains the dip, the marker and the keys.
+Short plain text per screen, from the title bar's **?**. The main screen has
+a status bar, not a title bar, so its help is the menu's Help row, which
+covers the menu and the main screen: the dip, the marker and the keys.
 
 ### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
 
@@ -280,7 +282,7 @@ these can come back later as a Menu item if people ask.
 | Calibration wizard | [#16](https://github.com/jiannazzone/Dipper/issues/16) |
 | All-HF scan | [#17](https://github.com/jiannazzone/Dipper/issues/17) |
 | Settings, themes | [#18](https://github.com/jiannazzone/Dipper/issues/18) |
-| Power up into the band menu | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
+| Power up into the menu | [#19](https://github.com/jiannazzone/Dipper/issues/19) |
 | First boot | [#20](https://github.com/jiannazzone/Dipper/issues/20) |
 | Tune mode | [#28](https://github.com/jiannazzone/Dipper/issues/28) |
 | Help pages | [#29](https://github.com/jiannazzone/Dipper/issues/29) |

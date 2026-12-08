@@ -310,6 +310,12 @@ int main(int argc, char **argv) {
   shot("29-other-bands");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
   shot("30-back-to-main");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu
+  ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // Band, from the menu
+  shot("30a-band-from-menu");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // back: the menu, Band highlighted
+  shot("30b-picker-back-to-menu");
+  ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 20m
 
   // Calibration wizard: 20 m, with a wrong part on the way
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
@@ -384,6 +390,9 @@ int main(int argc, char **argv) {
   ev(UI_EV_TAP, 0, 0, 10, 10);                        // back: the menu, scan highlighted
   ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("68-cal-all-hf");                              // Calibrate All HF
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // cancel: the menu, back on 15m
+  shot("68a-cal-all-hf-cancelled");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Calibrate All HF again
   sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);

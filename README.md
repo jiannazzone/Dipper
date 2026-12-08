@@ -15,7 +15,9 @@ S21, no TDR, no menus nine levels deep.
 
 ## The idea
 
-- **Power on and you're measuring.** It sweeps the last band you used.
+- **Power on to a short menu.** Its first row goes back to sweeping the last
+  band you used, in one push; the others pick a band, scan HF or change
+  settings.
 - **One main screen:** the SWR curve across the band, the dip marked, and the
   numbers that matter in large type: SWR, frequency, R + jX, 2:1 bandwidth.
 - **Pick a band with big tiles:** HF, VHF, UHF, then the band.

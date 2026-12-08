@@ -1006,7 +1006,8 @@ void screen_input(const ui_event_t *e) {
     default:         main_input(e); break;
   }
 }
-void screen_sweep_done(void) {
+bool screen_sweep_done(void) {
   have_sweep = true;
-  if (screen == SCR_SCAN && scan_at < scan_n) scan_sweep_done();
+  if (screen == SCR_SCAN && scan_at < scan_n) scan_sweep_done();   // asks for its own redraw
+  return screen == SCR_MAIN;
 }
