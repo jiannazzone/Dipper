@@ -24,6 +24,7 @@
 #include "usbcfg.h"
 #include "si5351.h"
 #include "nanovna.h"
+#include "screens.h"
 
 #include <chprintf.h>
 #include <string.h>
@@ -199,6 +200,7 @@ static void measurementDataSmooth(uint16_t ch_mask){
 }
 #endif
 
+static bool config_fresh;                    // no saved config at power-up: first boot
 static THD_WORKING_AREA(waThread1, 1024);
 static THD_FUNCTION(Thread1, arg)
 {
@@ -212,6 +214,7 @@ static THD_FUNCTION(Thread1, arg)
  * UI (touch, buttons) initialize
  */
   ui_init();
+  screen_init(config_fresh);                    // first boot, or the menu
   while (1) {
     bool completed = false;
     sweep_stale = false;
@@ -551,7 +554,7 @@ config_t config = {
   ._bandwidth = BANDWIDTH_1000,
   ._lcd_palette = LCD_DEFAULT_PALETTE,
   ._xtal_freq = XTALFREQ,
-  ._band_mode = 0,
+  ._band_mode = 1,                 // MS5351: most new H units have it (first boot asks)
 };
 
 properties_t current_props;
@@ -614,7 +617,8 @@ static void load_settings(void) {
   load_default_properties();                                     // Load default settings
   int slot = caldata_last_saved();                               // the calibration saved last
   bool from_backup = false;
-  if (config_recall() == 0 && VNA_MODE(VNA_MODE_BACKUP)) {       // Config loaded ok and need restore backup if enabled
+  config_fresh = config_recall() != 0;                           // none saved: first boot (#20)
+  if (!config_fresh && VNA_MODE(VNA_MODE_BACKUP)) {       // Config loaded ok and need restore backup if enabled
     backup_0 bk = {.v = get_backup_data32(0)};
     if (bk.v != 0) {                                             // if backup data valid
       slot = bk.id < SAVEAREA_MAX ? (int)bk.id : -1;             // the slot in use at power off, or none
@@ -637,7 +641,7 @@ static void load_settings(void) {
 #else
 static void load_settings(void) {
   load_default_properties();
-  config_recall();
+  config_fresh = config_recall() != 0;                           // none saved: first boot (#20)
   int id = caldata_last_saved();
   if (id >= 0) load_properties(id);
 }
@@ -1135,6 +1139,36 @@ void select_range(freq_t start, freq_t stop) {
   frequency0 = start;
   frequency1 = stop;
   update_frequencies();
+}
+
+// Generator chip check (#20): sweep GEN_TEST_START..GEN_TEST_STOP with each
+// chip setting, reading the reference channel's level instead of S11. A chip
+// asked for frequencies it can't make (an Si5351 past its PLL range) drops
+// out over those stretches, whatever is on PORT 1. Puts everything back.
+void generator_test(int8_t db[3][GEN_TEST_POINTS]) {
+  freq_t f0 = frequency0, f1 = frequency1;
+  uint16_t points = sweep_points, mode = props_mode;
+  uint8_t chip = config._band_mode;
+  void (*func)(float *) = sample_func;
+
+  FREQ_STARTSTOP();
+  frequency0 = GEN_TEST_START; frequency1 = GEN_TEST_STOP; sweep_points = GEN_TEST_POINTS;
+  update_frequencies();
+  sample_func = fetch_amplitude_ref;
+  for (int m = 0; m < 3; m++) {
+    si5351_set_band_mode(m);
+    sweep(false, SWEEP_CH0_MEASURE);
+    for (int i = 0; i < GEN_TEST_POINTS; i++) {
+      float p = measured[0][i][0] * measured[0][i][0] + measured[0][i][1] * measured[0][i][1];
+      float d = p > 1e-20f ? vna_log10f_x_10(p) : -127.0f;
+      db[m][i] = d < -127.0f ? -127 : d > 127.0f ? 127 : (int8_t)(d >= 0 ? d + 0.5f : d - 0.5f);
+    }
+  }
+  sample_func = func;
+  si5351_set_band_mode(chip);
+  props_mode = mode;
+  frequency0 = f0; frequency1 = f1; sweep_points = points;
+  update_frequencies();                         // and the sweep's data is dropped as stale
 }
 
 void reset_sweep_frequency(void){

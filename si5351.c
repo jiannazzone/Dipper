@@ -406,6 +406,7 @@ void si5351_set_band_mode(uint16_t t) {
     band_strategy_33H_SI5351, band_strategy_36H_MS5351, band_strategy_SWC5351
   };
   band_s = bs[t];
+  si5351_reset_cache();                 // the next frequency is set up from scratch with the new plan
 }
 
 uint32_t

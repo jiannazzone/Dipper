@@ -75,23 +75,8 @@ uint8_t operation_requested = OP_NONE;
 // Redraw request flags (see REDRAW_ in nanovna.h)
 uint16_t redraw_request = REDRAW_ALL;
 
-// Touch calibration mark
-#define CALIBRATION_OFFSET 16
-#define TOUCH_MARK_W        9
-#define TOUCH_MARK_H        9
-#define TOUCH_MARK_X        4
-#define TOUCH_MARK_Y        4
-static const uint8_t touch_bitmap[]={
-  _BMP16(0b0000100000000000),
-  _BMP16(0b0100100100000000),
-  _BMP16(0b0010101000000000),
-  _BMP16(0b0000100000000000),
-  _BMP16(0b1111011110000000),
-  _BMP16(0b0000100000000000),
-  _BMP16(0b0010101000000000),
-  _BMP16(0b0100100100000000),
-  _BMP16(0b0000100000000000),
-};
+// Touch calibration targets: this far in from the corners (screens.c draws them)
+#define CALIBRATION_OFFSET TOUCH_CAL_OFFSET
 
 //*******************************************************************************
 // Jog switch
@@ -285,34 +270,40 @@ static void touch_wait_lift(void) {
     touch_wait_release();
 }
 
-static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *data) {
-  // Clear screen and ask for press
-  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
-  lcd_clear_screen();
-  lcd_blitBitmap(x, y, TOUCH_MARK_W, TOUCH_MARK_H, (const uint8_t*)touch_bitmap);
-  lcd_printf((LCD_WIDTH-FONT_STR_WIDTH(18))/2, (LCD_HEIGHT-FONT_GET_HEIGHT)/2, "TOUCH %s *", name);
-  // Wait release, and fill data
-  touch_wait_release();
+// One target (screens.c draws it, portrait): the raw reading where the finger
+// lifts, or false if the jog is pushed (skip)
+static bool touch_cal_point(int n, int16_t *data) {
+  screen_touch_target(n);
+  ui_draw_now();
+  ui_button_check();                            // forget a jog press from before
+  while (true) {
+    if (ui_button_check() & EVT_BUTTON_SINGLE_CLICK) { ui_button_wait_release(); return false; }
+    if (ui_touch_check() == EVT_TOUCH_RELEASED) break;
+    chThdSleepMilliseconds(10);
+  }
   data[0] = last_touch_x;
   data[1] = last_touch_y;
+  return true;
 }
 
-void ui_touch_cal_exec(void) {
-  // Started by a tap (Settings): let that finger go first, or its release
-  // would be taken as the first target
+// Two targets, in portrait: the landscape upper left and lower right corners
+// turned a quarter (top right, bottom left). A jog push skips it and keeps the
+// values from before. Returns true if it ran to the end.
+bool ui_touch_cal_exec(void) {
+  // Started by a tap: let that finger go first, or its release would be
+  // taken as the first target
   touch_wait_lift();
-  ui_set_landscape();
-  const uint16_t x1 = CALIBRATION_OFFSET - TOUCH_MARK_X;
-  const uint16_t y1 = CALIBRATION_OFFSET - TOUCH_MARK_Y;
-  const uint16_t x2 = LCD_WIDTH  - 1 - CALIBRATION_OFFSET - TOUCH_MARK_X;
-  const uint16_t y2 = LCD_HEIGHT - 1 - CALIBRATION_OFFSET - TOUCH_MARK_Y;
+  int16_t before[4];
+  memcpy(before, config._touch_cal, sizeof before);
   uint16_t p1 = 0, p2 = 2;
 #ifdef __FLIP_DISPLAY__
   if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) {p1 = 2, p2 = 0;}
 #endif
-  getTouchPoint(x1, y1, "UPPER LEFT", &config._touch_cal[p1]);
-  getTouchPoint(x2, y2, "LOWER RIGHT", &config._touch_cal[p2]);
+  bool done = touch_cal_point(0, &config._touch_cal[p1]) && touch_cal_point(1, &config._touch_cal[p2]);
+  if (!done) memcpy(config._touch_cal, before, sizeof before);
+  screen_touch_target(-1);
   request_to_redraw(REDRAW_ALL);
+  return done;
 }
 
 void ui_touch_position(int *x, int *y) {

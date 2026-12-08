@@ -229,6 +229,12 @@ void update_backup_data(void);
 
 void set_sweep_points(uint16_t points);
 void select_range(freq_t start, freq_t stop);   // sweep it with its saved calibration (band picker)
+// Generator chip check (#20): the reference level, dB, at GEN_TEST_POINTS
+// points from GEN_TEST_START to GEN_TEST_STOP for each chip setting
+#define GEN_TEST_POINTS 101
+#define GEN_TEST_START   50000000U
+#define GEN_TEST_STOP   900000000U
+void generator_test(int8_t db[3][GEN_TEST_POINTS]);
 
 
 
@@ -738,7 +744,7 @@ uint16_t ui_take_redraw(uint16_t mask);
 
 void handle_touch_interrupt(void);
 
-void ui_touch_cal_exec(void);
+bool ui_touch_cal_exec(void);   // false if skipped with the jog
 void ui_touch_draw_test(void);
 
 // Jog switch events
