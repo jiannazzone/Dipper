@@ -34,3 +34,5 @@ void screen_build(void);
 void screen_input(const ui_event_t *e);
 // measured[] holds a finished sweep
 void screen_sweep_done(void);
+// Draw the screen on show now, before a long job (ui.c; the simulator's own)
+void ui_draw_now(void);

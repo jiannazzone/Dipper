@@ -720,6 +720,7 @@ const properties_t *get_properties(uint32_t id);   // a slot's settings: only th
 int caldata_last_saved(void);                 // the slot saved last, -1 none
 int caldata_find(freq_t start, freq_t stop, bool exact);  // the slot calibrated over start..stop
                                               // (exact) or covering it, narrowest first; -1 none
+int caldata_slot_for(freq_t start, freq_t stop);  // where to save a calibration over start..stop
 
 int config_save(void);
 int config_recall(void);

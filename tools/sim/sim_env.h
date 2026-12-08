@@ -15,6 +15,9 @@
 #define CALSTAT_APPLY      (1 << 5)             // nanovna.h
 #define CALSTAT_INTERPOLATED (1 << 6)           // nanovna.h
 #define REDRAW_CLRSCR      (1 << 4)             // nanovna.h
+#define CAL_LOAD           0                    // nanovna.h
+#define CAL_OPEN           1                    // nanovna.h
+#define CAL_SHORT          2                    // nanovna.h
 #define DIPPER_VERSION     "0.1.0-dev (sim)"
 
 typedef uint32_t freq_t;
@@ -23,15 +26,21 @@ typedef uint32_t freq_t;
 extern float    measured[1][SWEEP_POINTS_MAX][2];
 extern uint16_t sim_sweep_points, sim_cal_status;
 extern freq_t   sim_cal_f0, sim_cal_f1;   // the calibration's range
+extern float    sim_cal_data[3][SWEEP_POINTS_MAX][2];
 extern int      sim_vbat_mv;            // what adc_vbat_read() returns: mV, or -1 for none
 #define sweep_points sim_sweep_points
 #define cal_status   sim_cal_status
 #define cal_frequency0 sim_cal_f0
 #define cal_frequency1 sim_cal_f1
+#define cal_data     sim_cal_data
 freq_t getFrequency(uint16_t idx);
 int adc_vbat_read(void);
 int caldata_find(freq_t start, freq_t stop, bool exact);
 void select_range(freq_t start, freq_t stop);
+int caldata_slot_for(freq_t start, freq_t stop);
+int caldata_save(uint32_t id);
+void cal_collect(uint16_t type);
+void cal_done(void);
 
 // Firmware helpers
 #define plot_printf snprintf

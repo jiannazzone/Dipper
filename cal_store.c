@@ -193,3 +193,18 @@ int caldata_find(freq_t start, freq_t stop, bool exact) {
   }
   return best;
 }
+
+// The slot to save a calibration over start..stop in: the one already
+// calibrated over that range, else an empty one, else the one saved longest ago
+int caldata_slot_for(freq_t start, freq_t stop) {
+  int empty = -1, oldest = -1;
+  uint32_t oldest_seq = 0;
+  for (uint32_t i = 0; i < SAVEAREA_MAX; i++) {
+    const cal_rec_t *r = cal_valid(i);
+    if (!r) { if (empty < 0) empty = i; continue; }
+    const properties_t *p = (const properties_t *)r->hdr;
+    if (p->_cal_frequency0 == start && p->_cal_frequency1 == stop) return i;
+    if (oldest < 0 || r->seq < oldest_seq) { oldest = i; oldest_seq = r->seq; }
+  }
+  return empty >= 0 ? empty : oldest;
+}
