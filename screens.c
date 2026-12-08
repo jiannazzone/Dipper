@@ -73,7 +73,7 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
-       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK };
+       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -81,6 +81,7 @@ static uint8_t picker_from = SCR_MENU;   // where the band picker goes back to
 static uint8_t cal_from = SCR_MAIN;      // where the calibration wizard goes back to
 static void go(uint8_t scr, int f);
 static void open_chip(uint8_t from);
+static int  help_for(uint8_t scr);       // the help topic of a screen, -1 none
 
 static bool have_sweep;                  // measured[] holds a finished sweep
 static int  dip;                         // lowest SWR point of the last frame
@@ -302,7 +303,7 @@ static void main_build(void) {
 static void open_cal(void);
 
 // The menu's rows (the root: Dipper powers up here)
-enum { MENU_SWR, MENU_BAND, MENU_SCAN, MENU_CAL_ALL_HF, MENU_SETTINGS, MENU_ROWS };
+enum { MENU_SWR, MENU_BAND, MENU_SCAN, MENU_CAL_ALL_HF, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
 
 // The band picker, starting on the group of the band on show; back goes to from
 static void open_band_picker(uint8_t from) {
@@ -378,7 +379,10 @@ static void title_bar(const char *title) {
     dt_polyline(xy, 3, 2, C_ACCENT);
   }
   dt_text(40, 7, &dt_font_bold, C_FG, DT_LEFT, title);
+  if (help_for(screen) >= 0)                       // ?: this screen's help
+    dt_text(DT_W - 18, 6, &dt_font_head, C_DIM, DT_CENTER, "?");
 }
+static bool title_help_hit(const ui_event_t *e) { return e->y < TITLE_H && e->x >= DT_W - 40; }
 static bool title_back_hit(const ui_event_t *e) { return e->y < TITLE_H && e->x < 48; }
 // Title bar with no way back (first boot)
 static void title_plain(const char *title) {
@@ -690,12 +694,13 @@ static void cal_done_input(const ui_event_t *e) {
 // Menu: the root, where Dipper powers up (doc/ui-plan.md). Tune,
 // Settings and Help join it with #28, #18 and #29.
 //*******************************************************************************
-#define ROW_H 52
+#define ROW_H 48
 static void open_scan(void);
-static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "All-HF scan", "Calibrate All HF", "Settings"};
+static const char *const menu_label[MENU_ROWS] = {NULL, "Band", "All-HF scan", "Calibrate All HF", "Settings", "Help"};
 static const char *const menu_note[MENU_ROWS]  = {NULL, "HF, VHF, UHF, Other", "best SWR in every HF band",
                                                   "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own",
-                                                  "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch"};
+                                                  "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch",
+                                                  "a page for each screen"};
 
 static void menu_build(void) {
   char s[40], a[16], b[16];
@@ -707,14 +712,14 @@ static void menu_build(void) {
     if (r == MENU_SWR) {                            // back to the sweep: the band swept last
       const band_t *bd = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
       plot_printf(s, sizeof s, "SWR: %s", sweep_is_all_hf() ? "All HF" : bd ? bd->name : "Custom");
-      dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+      dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
       fmt_mhz_short(a, sizeof a, bd ? bd->lo : getFrequency(0));
       fmt_mhz_short(b, sizeof b, bd ? bd->hi : getFrequency(sweep_points - 1));
       plot_printf(s, sizeof s, "%s" DT_S_ENDASH "%s MHz", a, b);
-      dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+      dt_text(14, y + 28, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
     } else {
-      dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
-      dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
+      dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
+      dt_text(14, y + 28, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
     }
     dt_hline(0, y + ROW_H - 1, DT_W, 1, C_PANEL);
   }
@@ -727,6 +732,7 @@ static void menu_choose(int r) {
     case MENU_SCAN:       open_scan(); break;
     case MENU_CAL_ALL_HF: open_cal_all_hf(); break;
     case MENU_SETTINGS:   go(SCR_SETTINGS, 0); break;
+    case MENU_HELP:       go(SCR_HELP_INDEX, 0); break;
   }
 }
 
@@ -1182,6 +1188,112 @@ void screen_init(bool first_boot) {
 }
 
 //*******************************************************************************
+// Help (#29): a few lines per screen, from the ? on its title bar, and all of
+// them from Menu, Help. The main screen has no title bar: its page is in the
+// list. Edit the texts here; make sim fails a page that runs off the screen.
+//*******************************************************************************
+enum { HELP_MAIN, HELP_MENU, HELP_BAND, HELP_CAL, HELP_SCAN, HELP_SETTINGS, HELP_TOPICS };
+static const char *const help_title[HELP_TOPICS] = {
+  "The SWR screen", "The menu", "Picking a band", "Calibrating", "All-HF scan", "Settings"};
+static const char *const help_text[HELP_TOPICS] = {
+  // HELP_MAIN
+  "The SWR across the sweep, the band shaded, and the numbers at the dip: the lowest SWR. "
+  "GOOD is up to 1.5, OK up to 2, HIGH up to 3.\n\n"
+  "Turn the jog, or tap the chart, to read another frequency. Push the jog to go back to the dip.\n\n"
+  "BAND picks another band, CAL calibrates this one. MENU, or holding the jog, goes to the menu.\n\n"
+  "For a simple dipole or vertical, a dip below the band usually means the antenna is too long.",
+  // HELP_MENU
+  "Dipper starts here. The first row goes back to the band swept last.\n\n"
+  "Band picks another. All-HF scan finds the best SWR in every HF band, for multiband antennas.\n\n"
+  "Calibrate All HF makes one calibration for the HF bands without their own.\n\n"
+  "On every other screen, hold the jog to go back.",
+  // HELP_BAND
+  "Pick a group, then a band. Dipper sweeps the band and 30 % either side, so a dip just "
+  "outside it still shows.\n\n"
+  "\"cal\" means the band has its own calibration: it loads with the band. Without one, an HF "
+  "band uses All HF (CAL ~); other bands sweep without (NO CAL).",
+  // HELP_CAL
+  "Calibrate each band once, with your OPEN, SHORT and LOAD on PORT 1, the right-hand port. "
+  "Dipper keeps it and loads it whenever you pick the band.\n\n"
+  "Screw each part on firmly, then MEASURE. If a part reads like another one, check which is "
+  "on PORT 1; USE IT ANYWAY keeps the reading.\n\n"
+  "Hold the jog to stop: the calibration from before stays.",
+  // HELP_SCAN
+  "Sweeps every HF band in turn and shows the lowest SWR in each, and where it is: for "
+  "multiband antennas.\n\n"
+  "Tap a band, or jog and push, to open it.\n\n"
+  "* means the band had no calibration. Menu, Calibrate All HF makes one for them all.",
+  // HELP_SETTINGS
+  "Tap a row, or push the jog, to change it. It is kept straight away.\n\n"
+  "Generator chip: the chip that makes the test signal. CHECK FOR ME tries each setting and "
+  "keeps the one that works.\n\n"
+  "Touch calibration: tap the two targets. Push the jog to skip it.",
+};
+
+static int help_topic;                   // the page on show
+static uint8_t help_from;                // the screen it was opened from, and its focus
+static int help_from_focus;
+
+static int help_for(uint8_t scr) {
+  switch (scr) {
+    case SCR_GROUPS: case SCR_BANDS: return HELP_BAND;
+    case SCR_CAL:                    return HELP_CAL;
+    case SCR_SCAN:                   return HELP_SCAN;
+    case SCR_SETTINGS: case SCR_GEN_CHECK: return HELP_SETTINGS;
+    case SCR_CHIP:                   return chip_from == SCR_WELCOME ? -1 : HELP_SETTINGS;
+    default:                         return -1;
+  }
+}
+
+static void open_help(int topic) {
+  help_from = screen; help_from_focus = focus; help_topic = topic;
+  go(SCR_HELP, 0);
+}
+
+#ifdef DIPPER_SIM
+int help_bottom;                         // where the page's text ends (the simulator checks it)
+#endif
+static void help_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar(help_title[help_topic]);
+  int y = text_wrap(12, TITLE_H + 10, DT_W - 24, &dt_font_body, C_FG, 17, help_text[help_topic]);
+#ifdef DIPPER_SIM
+  help_bottom = y;
+#endif
+  (void)y;
+}
+
+static void help_input(const ui_event_t *e) {
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && title_back_hit(e)))
+    go(help_from, help_from_focus);
+}
+
+static void help_index_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar("Help");
+  for (int r = 0; r < HELP_TOPICS; r++) {
+    int y = TITLE_H + r * 44;
+    if (r == focus) { dt_rect(0, y, DT_W, 44, C_SEL); dt_rect(0, y, 3, 44, C_ACCENT); }
+    dt_text(14, y + 11, &dt_font_head, C_FG, DT_LEFT, help_title[r]);
+    dt_hline(0, y + 43, DT_W, 1, C_PANEL);
+  }
+}
+
+static void help_index_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, HELP_TOPICS); break;
+    case UI_EV_PUSH: open_help(focus); return;
+    case UI_EV_HOLD: go(SCR_MENU, MENU_HELP); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_MENU, MENU_HELP); return; }
+      if (e->y >= TITLE_H && e->y < TITLE_H + HELP_TOPICS * 44) { focus = (e->y - TITLE_H) / 44; open_help(focus); }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+//*******************************************************************************
 // The screen on show
 //*******************************************************************************
 // Show screen scr with tile f highlighted (bands: -1 for the band on show)
@@ -1213,10 +1325,13 @@ void screen_build(void) {
     case SCR_TOUCH_CHECK: touch_check_build(); break;
     case SCR_CHIP:   chip_build(); break;
     case SCR_GEN_CHECK: gen_check_build(); break;
+    case SCR_HELP:   help_build(); break;
+    case SCR_HELP_INDEX: help_index_build(); break;
     default:         main_build(); break;
   }
 }
 void screen_input(const ui_event_t *e) {
+  if (e->type == UI_EV_TAP && title_help_hit(e) && help_for(screen) >= 0) { open_help(help_for(screen)); return; }
   switch (screen) {
     case SCR_GROUPS: groups_input(e); break;
     case SCR_BANDS:  bands_input(e); break;
@@ -1230,6 +1345,8 @@ void screen_input(const ui_event_t *e) {
     case SCR_TOUCH_CHECK: touch_check_input(e); break;
     case SCR_CHIP:   chip_input(e); break;
     case SCR_GEN_CHECK: gen_check_input(e); break;
+    case SCR_HELP:   help_input(e); break;
+    case SCR_HELP_INDEX: help_index_input(e); break;
     default:         main_input(e); break;
   }
 }

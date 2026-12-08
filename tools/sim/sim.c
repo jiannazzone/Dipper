@@ -435,7 +435,7 @@ int main(int argc, char **argv) {
   // Settings: every row, the themes on the main screen, 75 ohm, About
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // up to the menu
-  ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // up wraps to Settings
+  ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // up past Help to Settings
   shot("80-settings");
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Theme: Daylight
   shot("81-settings-daylight");
@@ -450,11 +450,11 @@ int main(int argc, char **argv) {
   sweep_constant(0.01, 0.005); sim_cal_status = 0;    // flat, no cal: the amber badge and FLAT
   shot("84-main-daylight-no-cal");
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: Night red
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_TAP, 0, 0, 120, 58);
   shot("85-main-night-red");
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("86-settings-night-red");
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
   ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
@@ -492,7 +492,7 @@ int main(int argc, char **argv) {
   // The check on an MS5351 board: the Si5351 and MS5351 plans both run, the
   // SWC5351's doesn't: the MS5351, the most demanding that runs
   sim_chip = 1;
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
   ev(UI_EV_TAP, 0, 0, 120, 150); ev(UI_EV_TAP, 0, 0, 120, 300);                      // chip, CHECK
   shot("97a-generator-check-ms5351");
   if (config._band_mode != 0) { printf("  FAIL the check changed the chip before USE\n"); fails++; }
@@ -504,6 +504,29 @@ int main(int argc, char **argv) {
   ev(UI_EV_TAP, 0, 0, 30, 30);
   touch_skip = false;
   shot("98-first-boot-skipped-touch");
+
+  // Help: every page from Menu, Help, each checked to fit; the ? on a title bar
+  {
+    extern int help_bottom;
+    static const char *const page[] = {"100-help-main", "101-help-menu", "102-help-band",
+                                       "103-help-cal", "104-help-scan", "105-help-settings"};
+    screen_init(false);                               // a normal start: the menu
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Help
+    shot("099-help-index");
+    for (int k = 0; k < 6; k++) {
+      ev(UI_EV_TAP, 0, 0, 120, 32 + 44 * k + 22);
+      shot(page[k]);
+      if (help_bottom > DT_H - 4) { printf("  FAIL %s runs off the screen (to %d)\n", page[k], help_bottom); fails++; }
+      ev(UI_EV_HOLD, 0, 0, 0, 0);
+    }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the menu
+    ev(UI_EV_TAP, 0, 0, 120, 32 + 48 + 24);           // Band
+    ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
+    shot("106-help-from-band-picker");
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back to the picker
+    shot("107-back-to-band-picker");
+    ev(UI_EV_HOLD, 0, 0, 0, 0);
+  }
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

@@ -164,9 +164,12 @@ sub-pages except touch calibration and About.
 
 ### Help ([#29](https://github.com/jiannazzone/Dipper/issues/29))
 
-Short plain text per screen, from the title bar's **?**. The main screen has
-a status bar, not a title bar, so its help is the menu's Help row, which
-covers the menu and the main screen: the dip, the marker and the keys.
+Short plain text per screen, from the **?** at the right of its title bar
+(band picker, calibration, All-HF scan, Settings). Menu, Help lists every
+page, so the main screen's (it has a status bar, not a title bar) and the
+menu's are there, and the jog reaches them all. Back returns to the screen
+the page was opened from. The texts sit in one table in `screens.c`; make
+sim fails a page that runs off the screen.
 
 ### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
 
