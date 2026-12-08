@@ -47,7 +47,7 @@ The same rules on every screen, so nothing has to be learned twice.
 
 | Input | Lists, tiles, keypads | Main screen | Tune |
 | --- | --- | --- | --- |
-| Jog up / down | Move the highlight | Move the marker | Change the frequency |
+| Jog up / down | Move the highlight (wraps at the ends) | Move the marker (stops at the ends) | Change the frequency |
 | Jog push | Choose the highlighted item | Open the menu | Change the step (1, 10, 100 kHz) |
 | Jog hold | Back | Marker back to the dip | Back |
 | Tap | Choose | Tap the chart: marker there | − / STEP / + keys |

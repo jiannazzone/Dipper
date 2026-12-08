@@ -306,6 +306,12 @@ static void main_input(const ui_event_t *e) {
 
 static const char *const group_name[4] = {"HF", "VHF", "UHF", "Other"};
 
+// The highlight after a jog step in a list of n: wraps at the ends
+static int list_step(int f, const ui_event_t *e, int n) {
+  f = (f + e->dir * e->steps) % n;
+  return f < 0 ? f + n : f;
+}
+
 // Title bar: back chevron (tap it, or hold the jog), title
 static void title_bar(const char *title) {
   dt_rect(0, 0, DT_W, TITLE_H, C_PANEL);
@@ -356,7 +362,7 @@ static void groups_build(void) {
 
 static void groups_input(const ui_event_t *e) {
   switch (e->type) {
-    case UI_EV_STEP: { int f = focus + e->dir * e->steps; focus = f < 0 ? 0 : f > 3 ? 3 : f; break; }
+    case UI_EV_STEP: focus = list_step(focus, e, 4); break;
     case UI_EV_PUSH: group = focus; go(SCR_BANDS, -1); return;
     case UI_EV_HOLD: go(SCR_MAIN, 0); return;
     case UI_EV_TAP:
@@ -410,7 +416,7 @@ static void pick_band(int k) {
 static void bands_input(const ui_event_t *e) {
   uint8_t idx[16]; int n = bands_in(group, idx);
   switch (e->type) {
-    case UI_EV_STEP: { int f = focus + e->dir * e->steps; focus = f < 0 ? 0 : f >= n ? n - 1 : f; break; }
+    case UI_EV_STEP: focus = list_step(focus, e, n); break;
     case UI_EV_PUSH: pick_band(focus); return;
     case UI_EV_HOLD: go(SCR_GROUPS, group); return;
     case UI_EV_TAP:

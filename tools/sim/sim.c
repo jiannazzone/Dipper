@@ -242,6 +242,14 @@ int main(int argc, char **argv) {
   shot("25-picked-15m-sweeping");
   sweep_antenna(21.25e6, 50, 15);
   shot("26-15m");
+  ev(UI_EV_TAP, 0, 0, 40, 300);                       // BAND: HF highlighted
+  ev(UI_EV_STEP, -1, 1, 0, 0);                        // up from the first group
+  shot("26a-groups-wrap-to-other");                   // wraps to Other
+  ev(UI_EV_STEP, 1, 1, 0, 0);                         // and back down to HF
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // HF bands, 15m highlighted
+  ev(UI_EV_STEP, 1, 3, 0, 0);                         // 12m, 10m (the last), then
+  shot("26b-hf-bands-wrap-to-160m");                  // wraps to 160m
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);
   ev(UI_EV_TAP, 0, 0, 40, 300);
   ev(UI_EV_TAP, 0, 0, 180, 100);                      // VHF tile
   shot("27-vhf-bands");
