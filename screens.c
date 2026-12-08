@@ -73,17 +73,20 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_H     44
 
 enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
-       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX, SCR_SCAN_PROMPT, SCR_TUNE };
+       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP, SCR_GEN_CHECK, SCR_HELP, SCR_HELP_INDEX, SCR_SCAN_PROMPT, SCR_TUNE,
+       SCR_CAL_HUB, SCR_PASS, SCR_PASS_DONE };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
 static uint8_t picker_from = SCR_MENU;   // where the band picker goes back to
-static bool picker_tune;                 // the picker chooses the band for Tune
+enum { PICK_SWR, PICK_TUNE, PICK_CAL };  // what picking a band does
+static uint8_t picker_for = PICK_SWR;
 static uint8_t cal_from = SCR_MAIN;      // where the calibration wizard goes back to
 static void go(uint8_t scr, int f);
 static void open_chip(uint8_t from);
 static int  help_for(uint8_t scr);       // the help topic of a screen, -1 none
 static void scan_begin(void);            // All-HF scan: sweep every HF band now
+static void open_pass(int grp, uint8_t from, int from_focus);   // calibrate bands in one pass
 static int  scan_n;                      // All-HF scan: its bands (HF)
 static int  text_wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, int lh, const char *s);
 
@@ -307,22 +310,29 @@ static void main_build(void) {
 static void open_cal(void);
 
 // The menu's rows (the root: Dipper powers up here, on Band)
-enum { MENU_BAND, MENU_SCAN, MENU_TUNE, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
+enum { MENU_BAND, MENU_SCAN, MENU_TUNE, MENU_CAL, MENU_SETTINGS, MENU_HELP, MENU_ROWS };
 
 // The band picker, starting on the group of the band on show; back goes to from
 static void open_band_picker(uint8_t from) {
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
   picker_from = from;
-  picker_tune = false;
+  picker_for = PICK_SWR;
   go(SCR_GROUPS, b ? b->group : BAND_HF);
 }
 // Tune: pick the band first (a real band, never All HF or a custom range)
 static void open_tune_picker(void) {
   open_band_picker(SCR_MENU);
-  picker_tune = true;
+  picker_for = PICK_TUNE;
 }
+// Calibrate, One band: pick the band, then the wizard for it (#43)
+static void open_cal_picker(void) {
+  open_band_picker(SCR_CAL_HUB);
+  picker_for = PICK_CAL;
+}
+#define HUB_ONE 5                       // the hub's "One band" row
 static void picker_back(void) {
-  go(picker_from, picker_from != SCR_MENU ? 0 : picker_tune ? MENU_TUNE : MENU_BAND);
+  if (picker_from == SCR_CAL_HUB) go(SCR_CAL_HUB, HUB_ONE);
+  else go(picker_from, picker_from != SCR_MENU ? 0 : picker_for == PICK_TUNE ? MENU_TUNE : MENU_BAND);
 }
 static void tune_open_band(const band_t *b);
 
@@ -418,7 +428,7 @@ static int bands_in(int g, uint8_t *idx) {
 
 static void groups_build(void) {
   dt_gfx_begin(C_BG);
-  title_bar(picker_tune ? "Tune: pick a band" : "Band");
+  title_bar(picker_for == PICK_TUNE ? "Tune: pick a band" : picker_for == PICK_CAL ? "Calibrate: pick a band" : "Band");
   for (int g = 0; g < 4; g++) {
     int x = TILE_GAP + (g % 2) * (TILE_W + TILE_GAP), y = TITLE_H + TILE_GAP + (g / 2) * (GROUP_H + TILE_GAP);
     tile(x, y, TILE_W, GROUP_H, g == focus);
@@ -465,7 +475,8 @@ static void bands_build(void) {
   char s[40], a[16], b[16];
   uint8_t idx[16]; int n = bands_in(group, idx);
   dt_gfx_begin(C_BG);
-  plot_printf(s, sizeof s, picker_tune ? "Tune: %s bands" : "%s bands", group_name[group]);
+  plot_printf(s, sizeof s, picker_for == PICK_TUNE ? "Tune: %s bands" : picker_for == PICK_CAL ? "Calibrate: %s" : "%s bands",
+              group_name[group]);
   title_bar(dt_strdup(s));
   for (int k = 0; k < n; k++) {
     const band_t *bd = &band_table[idx[k]];
@@ -485,7 +496,14 @@ static void bands_build(void) {
 
 static void pick_band(int k) {
   uint8_t idx[16]; bands_in(group, idx);
-  if (picker_tune) { tune_open_band(&band_table[idx[k]]); return; }
+  if (picker_for == PICK_TUNE) { tune_open_band(&band_table[idx[k]]); return; }
+  if (picker_for == PICK_CAL) {                    // the wizard for it; back or done: the picker
+    uint32_t a, z; band_sweep(&band_table[idx[k]], &a, &z);
+    select_range(a, z);
+    open_cal();
+    cal_from = SCR_BANDS;
+    return;
+  }
   uint32_t a, z; band_sweep(&band_table[idx[k]], &a, &z);
   select_range(a, z);
   have_sweep = false;                              // "Sweeping..." until the new sweep is in
@@ -521,34 +539,16 @@ static int  cal_step;                    // 0..2: cal_order[cal_step] is next
 static int  cal_wrong = -1;              // what the last part read as, if not the part asked for
 static bool cal_measuring;               // the sweep for a part is running
 static bool cal_touched;                 // something was measured: back restores the saved calibration
-static bool cal_return;                  // All HF: go back to the range swept before, cal_ret_*
-static freq_t cal_ret_f0, cal_ret_f1;
 
 static void open_cal(void) {
-  cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false; cal_return = false;
+  cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false;
   cal_from = SCR_MAIN;
   go(SCR_CAL, 0);
 }
 
-// The All HF calibration, from All-HF scan (its prompt, or its results): the
-// band on show comes back afterwards; done, the scan runs; back, from again
-static void open_cal_all_hf(uint8_t from) {
-  freq_t a = getFrequency(0), z = getFrequency(sweep_points - 1);
-  select_range(ALL_HF_START, ALL_HF_STOP);
-  open_cal();
-  cal_return = true; cal_ret_f0 = a; cal_ret_f1 = z;
-  cal_from = from;
-}
-
-// Leaving the wizard: the range swept before (All HF), then where it came from
-static void cal_leave(bool done) {
-  if (cal_return) { select_range(cal_ret_f0, cal_ret_f1); have_sweep = false; }
-  if (cal_from == SCR_SCAN || cal_from == SCR_SCAN_PROMPT) {
-    if (done) { scan_begin(); return; }             // All HF is in: scan with it
-    go(cal_from, cal_from == SCR_SCAN ? scan_n : 1);   // on the key that started it
-    return;
-  }
-  go(cal_from, 0);
+// Leaving the wizard: where it came from (the picker: the band highlighted)
+static void cal_leave(void) {
+  go(cal_from, cal_from == SCR_BANDS ? -1 : 0);
 }
 
 static bool sweep_is_all_hf(void) {
@@ -658,11 +658,11 @@ static void cal_measure(void) {
 }
 
 static void cal_back(void) {
-  if (!cal_return && cal_touched) {                 // put the saved calibration back
+  if (cal_touched) {                                // put the saved calibration back
     select_range(getFrequency(0), getFrequency(sweep_points - 1));
     have_sweep = false;
   }
-  cal_leave(false);
+  cal_leave();
 }
 
 static void cal_input(const ui_event_t *e) {
@@ -708,18 +708,278 @@ static void cal_done_build(void) {
 
 static void cal_done_input(const ui_event_t *e) {
   if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y)) {
-    cal_leave(true);
+    cal_leave();
   }
+}
+
+//*******************************************************************************
+// Calibrate (#43): the hub, from the menu. Every band, or one group, in one
+// pass (OPEN on all of them, then SHORT, then LOAD), or one band with the
+// wizard. CAL on the main screen is the shortcut for the band on show.
+//*******************************************************************************
+#define HUB_ROWS  6
+#define HUB_ROW_H 44
+static const char *const hub_label[HUB_ROWS] = {"Every band", "HF bands", "VHF bands", "UHF bands", "Other", ("One band" DT_S_ELLIPSIS)};
+
+static void cal_hub_build(void) {
+  char s[24];
+  dt_gfx_begin(C_BG);
+  title_bar("Calibrate");
+  int have[4] = {0}, all[4] = {0};                  // bands with their own calibration, by group
+  for (int i = 0; i < band_count; i++) {
+    uint32_t a, z; band_sweep(&band_table[i], &a, &z);
+    all[band_table[i].group]++;
+    if (caldata_find(a, z, true) >= 0) have[band_table[i].group]++;
+  }
+  for (int r = 0; r < HUB_ROWS; r++) {
+    int y = TITLE_H + r * HUB_ROW_H;
+    if (r == focus) { dt_rect(0, y, DT_W, HUB_ROW_H, C_SEL); dt_rect(0, y, 3, HUB_ROW_H, C_ACCENT); }
+    dt_text(14, y + (r == 0 || r == HUB_ONE ? 4 : 11), &dt_font_head, C_FG, DT_LEFT, hub_label[r]);
+    if (r == 0) dt_text(14, y + 25, &dt_font_small, C_DIM, DT_LEFT, "OPEN, SHORT, LOAD once for all");
+    if (r == HUB_ONE) dt_text(14, y + 25, &dt_font_small, C_DIM, DT_LEFT, "pick it, then OPEN, SHORT, LOAD");
+    if (r < HUB_ONE) {
+      int h = 0, n = 0;
+      for (int g = 0; g < 4; g++) if (r == 0 || g == r - 1) { h += have[g]; n += all[g]; }
+      plot_printf(s, sizeof s, "%d of %d", h, n);
+      dt_text(DT_W - 12, y + 14, &dt_font_bold, h == n ? C_GOOD : C_DIM, DT_RIGHT, dt_strdup(s));
+    }
+    dt_hline(0, y + HUB_ROW_H - 1, DT_W, 1, C_PANEL);
+  }
+}
+
+static void cal_hub_choose(int r) {
+  if (r == HUB_ONE) open_cal_picker();
+  else open_pass(r - 1, SCR_CAL_HUB, r);           // r 0: every band (group -1)
+}
+
+static void cal_hub_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, HUB_ROWS); break;
+    case UI_EV_PUSH: cal_hub_choose(focus); return;
+    case UI_EV_HOLD: go(SCR_MENU, MENU_CAL); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_MENU, MENU_CAL); return; }
+      if (e->y >= TITLE_H && e->y < TITLE_H + HUB_ROWS * HUB_ROW_H) {
+        focus = (e->y - TITLE_H) / HUB_ROW_H;
+        cal_hub_choose(focus);
+      }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+// The pass. Each band's raw readings wait in a flash slot of their own,
+// staged (never counted as a calibration) until its LOAD is in; then its
+// error terms are worked out and saved there, and its old calibration goes.
+// With too few free slots a band is staged in its own slot (its old
+// calibration is then lost if the pass stops part-way), or in the slot of
+// the calibration saved longest ago. The screen says so before it starts.
+#define PASS_MAX     24
+#define PASS_POINTS  SWEEP_POINTS_MAX   // measured at 101, staged at every other: 51
+_Static_assert(SWEEP_POINTS_MAX - 1 == 2 * (CAL_STORE_POINTS - 1), "staged points are every other measured one");
+static uint8_t pass_band[PASS_MAX];      // band_table indices, one per sweep range
+static int8_t  pass_slot[PASS_MAX];      // where each band is staged, then saved
+static int8_t  pass_old[PASS_MAX];       // its calibration before, -1 none (erased when the new one is in)
+static int     pass_n, pass_grp;         // bands; their group, -1 every band
+static int     pass_part;                // 0..2: cal_order[pass_part] is being measured
+static int     pass_at;                  // the band to measure next, in this part
+static int     pass_wrong = -1;          // what band pass_at read as, if not the part asked for
+static bool    pass_busy;                // measuring
+static int     pass_inplace, pass_evict; // bands staged in their own slot; other calibrations replaced
+static int     pass_saved;               // bands calibrated, at the end
+static uint8_t pass_from;                // the hub, or All-HF scan (its prompt or results)
+static int     pass_from_focus;
+static freq_t  pass_ret_f0, pass_ret_f1; // the range swept before
+static float   pass_raw[CAL_STORE_POINTS][2], pass_open[CAL_STORE_POINTS][2];
+
+static void open_pass(int grp, uint8_t from, int from_focus) {
+  pass_grp = grp; pass_from = from; pass_from_focus = from_focus;
+  pass_ret_f0 = getFrequency(0); pass_ret_f1 = getFrequency(sweep_points - 1);
+  pass_n = 0;
+  for (int i = 0; i < band_count && pass_n < PASS_MAX; i++) {
+    if (grp >= 0 && band_table[i].group != grp) continue;
+    uint32_t a, z, a2, z2; band_sweep(&band_table[i], &a, &z);
+    bool dup = false;                              // 33cm and LoRa 915 share a sweep: once
+    for (int k = 0; k < pass_n; k++) { band_sweep(&band_table[pass_band[k]], &a2, &z2); dup |= a2 == a && z2 == z; }
+    if (!dup) pass_band[pass_n++] = i;
+  }
+  // Slots: the bands' own calibrations stay put; staging takes free slots first
+  uint32_t taken = 0;
+  for (int k = 0; k < pass_n; k++) {
+    uint32_t a, z; band_sweep(&band_table[pass_band[k]], &a, &z);
+    pass_old[k] = caldata_find(a, z, true);
+    if (pass_old[k] >= 0) taken |= 1u << pass_old[k];
+  }
+  // Bands with no calibration need a free slot (or the oldest calibration's);
+  // bands with one get the free slots left over, or else their own
+  pass_inplace = pass_evict = 0;
+  for (int k = 0; k < pass_n; k++) {
+    if (pass_old[k] >= 0) continue;
+    int s = caldata_slot_free(taken);
+    if (s < 0) { s = caldata_slot_oldest(taken); if (s >= 0) pass_evict++; }
+    pass_slot[k] = s;
+    if (s >= 0) taken |= 1u << s;
+  }
+  for (int k = 0; k < pass_n; k++) {
+    if (pass_old[k] < 0) continue;
+    int s = caldata_slot_free(taken);
+    if (s < 0) { s = pass_old[k]; pass_inplace++; }
+    pass_slot[k] = s;
+    taken |= 1u << s;
+  }
+  pass_part = 0; pass_at = 0; pass_wrong = -1; pass_busy = false;
+  go(SCR_PASS, 0);
+}
+
+static void pass_leave(bool done) {
+  select_range(pass_ret_f0, pass_ret_f1);         // the range swept before, its calibration loaded
+  have_sweep = false;
+  if (done && (pass_from == SCR_SCAN || pass_from == SCR_SCAN_PROMPT)) scan_begin();
+  else go(pass_from, pass_from_focus);
+}
+
+// After the LOAD: each band's error terms, from its three staged readings
+static void pass_finish(void) {
+  pass_saved = 0;
+  for (int k = 0; k < pass_n; k++) {
+    uint32_t a, z; band_sweep(&band_table[pass_band[k]], &a, &z);
+    if (pass_slot[k] < 0) continue;
+    bool ok = true;
+    for (int t = 0; t < CAL_TYPE_COUNT; t++)
+      ok &= caldata_staged(pass_slot[k], a, z, t, cal_data[t]) == 0;
+    if (!ok) continue;
+    cal_compute_save(a, z, PASS_POINTS, pass_slot[k]);
+    if (pass_old[k] >= 0 && pass_old[k] != pass_slot[k]) caldata_erase(pass_old[k]);
+    pass_saved++;
+  }
+  select_range(pass_ret_f0, pass_ret_f1);
+  have_sweep = false;
+  go(SCR_PASS_DONE, 0);
+}
+
+static void pass_stage(void) {                     // keep pass_raw for band pass_at
+  uint32_t a, z; band_sweep(&band_table[pass_band[pass_at]], &a, &z);
+  if (pass_slot[pass_at] >= 0) caldata_stage(pass_slot[pass_at], a, z, cal_order[pass_part], (const float (*)[2])pass_raw);
+  pass_at++;
+}
+
+// Measure the part on PORT 1 on each band from pass_at on; stop at a wrong part
+static void pass_measure(void) {
+  int type = cal_order[pass_part];
+  pass_wrong = -1;
+  while (pass_at < pass_n) {
+    pass_busy = true;
+    ui_draw_now();                                 // "Measuring 40m, 4 of 10..."
+    uint32_t a, z; band_sweep(&band_table[pass_band[pass_at]], &a, &z);
+    cal_measure_raw(a, z, PASS_POINTS, type);
+    for (int k = 0; k < CAL_STORE_POINTS; k++) { pass_raw[k][0] = cal_data[type][2 * k][0]; pass_raw[k][1] = cal_data[type][2 * k][1]; }
+    const float (*open)[2] = NULL;                 // against this band's OPEN, once it is in
+    if (pass_part > 0 && pass_slot[pass_at] >= 0 && caldata_staged(pass_slot[pass_at], a, z, CAL_OPEN, pass_open) == 0)
+      open = (const float (*)[2])pass_open;
+    int r = cal_reads_as((const float (*)[2])pass_raw, CAL_STORE_POINTS, open, a);
+    pass_busy = false;
+    if (r != CAL_READS_UNKNOWN && r != type) { pass_wrong = r; focus = 0; return; }
+    pass_stage();
+  }
+  pass_at = 0;
+  if (++pass_part == 3) pass_finish();
+}
+
+static void pass_build(void) {
+  char s[48];
+  dt_gfx_begin(C_BG);
+  plot_printf(s, sizeof s, pass_grp < 0 ? "Calibrate: every band" : "Calibrate: %s bands", pass_grp < 0 ? "" : group_name[pass_grp]);
+  title_bar(dt_strdup(s));
+  for (int i = 0; i < 3; i++) {                    // pills, as the wizard's
+    int x = 10 + i * 75;
+    bool now = i == pass_part, done = i < pass_part;
+    dt_rect(x, 40, 70, 22, now ? C_ACCENT : C_KEY);
+    dt_text(x + 35, 42, &dt_font_bold, now ? C_ACCENT_FG : done ? C_GOOD : C_DIM, DT_CENTER, part_name[cal_order[i]]);
+  }
+  const char *part = part_name[cal_order[pass_part]];
+  plot_printf(s, sizeof s, "%s on PORT 1", part);
+  dt_text(10, 72, &dt_font_head, C_FG, DT_LEFT, dt_strdup(s));
+  if (pass_busy) plot_printf(s, sizeof s, "Measuring %s, %d of %d" DT_S_ELLIPSIS, band_table[pass_band[pass_at]].name, pass_at + 1, pass_n);
+  else if (pass_at) plot_printf(s, sizeof s, "%d of %d measured", pass_at, pass_n);
+  else plot_printf(s, sizeof s, "Screw it on, then MEASURE: %d bands.", pass_n);
+  dt_text(10, 96, &dt_font_body, pass_busy ? C_ACCENT : C_DIM, DT_LEFT, dt_strdup(s));
+
+  // The bands: measured for this part in green, the one measuring in the accent
+  for (int k = 0; k < pass_n; k++) {
+    dt_color_t c = k < pass_at ? C_GOOD : k == pass_at && pass_busy ? C_ACCENT : k == pass_at && pass_wrong >= 0 ? C_OK : C_DIM;
+    dt_text(12 + (k % 4) * 56, 122 + (k / 4) * 16, &dt_font_small, c, DT_LEFT, band_table[pass_band[k]].name);
+  }
+
+  if (pass_wrong >= 0 && !pass_busy) {
+    dt_rect(8, 220, DT_W - 16, 50, C_WARN_BG);
+    plot_printf(s, sizeof s, "%s reads like a%s %s.", band_table[pass_band[pass_at]].name,
+                pass_wrong == CAL_OPEN ? "n" : "", part_name[pass_wrong]);
+    dt_text(16, 226, &dt_font_bold, C_OK, DT_LEFT, dt_strdup(s));
+    dt_text(16, 247, &dt_font_body, C_FG, DT_LEFT, "Check the part on PORT 1.");
+    soft_key(0, 119, "TRY AGAIN", false, focus == 0);
+    soft_key(121, DT_W - 121, "USE IT ANYWAY", true, focus == 1);
+    return;
+  }
+  if (pass_part == 0 && pass_at == 0 && (pass_inplace || pass_evict)) {   // before it starts
+    if (pass_inplace)
+      plot_printf(s, sizeof s, "Stopping part-way loses %d bands' old ones.", pass_inplace);
+    else
+      plot_printf(s, sizeof s, "Replaces %d older calibrations, for room.", pass_evict);
+    dt_text(10, 240, &dt_font_small, C_OK, DT_LEFT, dt_strdup(s));
+  }
+  plot_printf(s, sizeof s, pass_busy ? "MEASURING" DT_S_ELLIPSIS : "MEASURE %s", part);
+  soft_key(0, DT_W, dt_strdup(s), !pass_busy, false);
+}
+
+static void pass_input(const ui_event_t *e) {
+  bool wrong = pass_wrong >= 0;
+  switch (e->type) {
+    case UI_EV_STEP: if (!wrong) return; focus = list_step(focus, e, 2); break;
+    case UI_EV_PUSH:
+      if (wrong && focus == 1) { pass_wrong = -1; pass_stage(); }   // USE IT ANYWAY: keep it, go on
+      pass_measure();
+      break;
+    case UI_EV_HOLD: pass_leave(false); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { pass_leave(false); return; }
+      if (e->y < KEYS_Y) return;
+      if (wrong && e->x >= 120) { pass_wrong = -1; pass_stage(); }
+      pass_measure();
+      break;
+    default: return;
+  }
+  if (screen == SCR_PASS) request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void pass_done_build(void) {
+  char s[48];
+  dt_gfx_begin(C_BG);
+  dt_circle(120 * 16, 90 * 16, 26 * 16, 3, C_GOOD);
+  int16_t *xy = dt_points(3);
+  if (xy) { xy[0] = 107; xy[1] = 91; xy[2] = 116; xy[3] = 100; xy[4] = 133; xy[5] = 81; dt_polyline(xy, 3, 4, C_GOOD); }
+  if (pass_grp < 0) plot_printf(s, sizeof s, "%d bands calibrated", pass_saved);
+  else plot_printf(s, sizeof s, "%d %s bands calibrated", pass_saved, group_name[pass_grp]);
+  dt_text(DT_W / 2, 134, &dt_font_head, C_FG, DT_CENTER, dt_strdup(s));
+  dt_text(DT_W / 2, 164, &dt_font_body, C_FG, DT_CENTER, "Each has its own calibration,");
+  dt_text(DT_W / 2, 182, &dt_font_body, C_FG, DT_CENTER, "loaded when you pick it.");
+  soft_key(0, DT_W, "DONE", true, false);
+}
+
+static void pass_done_input(const ui_event_t *e) {
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y))
+    pass_leave(true);
 }
 
 //*******************************************************************************
 // Menu: the root, where Dipper powers up (doc/ui-plan.md).
 //*******************************************************************************
-#define ROW_H 52
+#define ROW_H 48
 static void open_scan(void);
-static const char *const menu_label[MENU_ROWS] = {"Band", "All-HF scan", "Tune", "Settings", "Help"};
+static const char *const menu_label[MENU_ROWS] = {"Band", "All-HF scan", "Tune", "Calibrate", "Settings", "Help"};
 static const char *const menu_note[MENU_ROWS]  = {"HF, VHF, UHF, Other", "best SWR in every HF band",
                                                   "one frequency, live",
+                                                  "every band, a group, or one",
                                                   "theme, 50 / 75 " DT_S_OHM ", generator, jog, touch",
                                                   "a page for each screen"};
 
@@ -729,8 +989,8 @@ static void menu_build(void) {
   for (int r = 0; r < MENU_ROWS; r++) {
     int y = TITLE_H + r * ROW_H;
     if (r == focus) { dt_rect(0, y, DT_W, ROW_H, C_SEL); dt_rect(0, y, 3, ROW_H, C_ACCENT); }
-    dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
-    dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
+    dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
+    dt_text(14, y + 28, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
     dt_hline(0, y + ROW_H - 1, DT_W, 1, C_PANEL);
   }
 }
@@ -739,6 +999,7 @@ static void menu_choose(int r) {
   switch (r) {
     case MENU_BAND:       open_band_picker(SCR_MENU); break;
     case MENU_TUNE:       open_tune_picker(); break;
+    case MENU_CAL:        go(SCR_CAL_HUB, 0); break;
     case MENU_SCAN:       open_scan(); break;
     case MENU_SETTINGS:   go(SCR_SETTINGS, 0); break;
     case MENU_HELP:       go(SCR_HELP_INDEX, 0); break;
@@ -858,7 +1119,7 @@ static void scan_build(void) {
   }
   if (scan_at < scan_n) soft_key(0, DT_W, "STOP", false, focus == scan_n);
   else {
-    soft_key(0, 119, "CAL ALL HF", false, focus == scan_n);
+    soft_key(0, 119, "CAL HF BANDS", false, focus == scan_n);
     soft_key(121, DT_W - 121, "SCAN AGAIN", true, focus == scan_n + 1);
   }
 }
@@ -871,10 +1132,10 @@ static void scan_open_band(int k) {
   go(SCR_MAIN, 0);
 }
 
-// A key: STOP while it runs; then CAL ALL HF (k 0) or SCAN AGAIN (k 1)
+// A key: STOP while it runs; then CAL HF BANDS (k 0) or SCAN AGAIN (k 1)
 static void scan_key(int k) {
   if (scan_at < scan_n) { scan_stop(); request_to_redraw(REDRAW_CLRSCR); }
-  else if (k == 0) open_cal_all_hf(SCR_SCAN);
+  else if (k == 0) open_pass(BAND_HF, SCR_SCAN, scan_n);
   else { scan_ret_f0 = getFrequency(0); scan_ret_f1 = getFrequency(sweep_points - 1); scan_begin(); }
 }
 
@@ -915,7 +1176,7 @@ static void scan_prompt_build(void) {
   }
   int y = text_wrap(14, 48, DT_W - 28, &dt_font_head, C_OK, 22, dt_strdup(s));
   y = text_wrap(14, y + 12, DT_W - 28, &dt_font_body, C_FG, 18,
-                "One OPEN, SHORT, LOAD covers every HF band. Bands with their own calibration keep it.");
+                "CALIBRATE does every HF band in one pass: OPEN, SHORT and LOAD once each.");
   text_wrap(14, y + 12, DT_W - 28, &dt_font_small, C_DIM, 15, "Or scan anyway: those bands read roughly.");
   soft_key(0, 119, "SCAN ANYWAY", false, focus == 0);
   soft_key(121, DT_W - 121, "CALIBRATE", true, focus == 1);
@@ -924,11 +1185,11 @@ static void scan_prompt_build(void) {
 static void scan_prompt_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, 2); break;
-    case UI_EV_PUSH: if (focus == 0) scan_begin(); else open_cal_all_hf(SCR_SCAN_PROMPT); return;
+    case UI_EV_PUSH: if (focus == 0) scan_begin(); else open_pass(BAND_HF, SCR_SCAN_PROMPT, 1); return;
     case UI_EV_HOLD: go(SCR_MENU, MENU_SCAN); return;
     case UI_EV_TAP:
       if (title_back_hit(e)) { go(SCR_MENU, MENU_SCAN); return; }
-      if (e->y >= KEYS_Y) { if (e->x < 120) scan_begin(); else open_cal_all_hf(SCR_SCAN_PROMPT); }
+      if (e->y >= KEYS_Y) { if (e->x < 120) scan_begin(); else open_pass(BAND_HF, SCR_SCAN_PROMPT, 1); }
       return;
     default: return;
   }
@@ -1460,6 +1721,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Band: pick a band and see its SWR\n\n"
   "All-HF scan: best SWR on every HF band\n\n"
   "Tune: one frequency, live\n\n"
+  "Calibrate: every band, a group, or one\n\n"
   "Hold the jog anywhere else to go back.",
   // HELP_BAND
   "Pick a group, then a band.\n\n"
@@ -1467,8 +1729,9 @@ static const char *const help_text[HELP_TOPICS] = {
   "CAL ~: using All HF\n\n"
   "NO CAL: not calibrated",
   // HELP_CAL
+  "Menu, Calibrate: every band or a group in one pass, or one band.\n\n"
   "OPEN, SHORT, LOAD on PORT 1 (right), MEASURE each.\n\n"
-  "Saved for this band (All HF: every HF band without its own); loads by itself.\n\n"
+  "Each band's is saved and loads with the band.\n\n"
   "Wrong part? Check PORT 1.\n\n"
   "Hold: stop, keep the old calibration.",
   // HELP_TUNE
@@ -1482,7 +1745,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Best SWR on each HF band.\n\n"
   "Tap a band to open it.\n\n"
   "no cal: the band has no calibration\n\n"
-  "CAL ALL HF: one calibration for every HF band without its own",
+  "CAL HF BANDS: every HF band in one pass",
   // HELP_SETTINGS
   "Tap or push a row to change or open it. Saved at once.\n\n"
   "Generator chip: CHECK FOR ME finds it.\n\n"
@@ -1497,7 +1760,7 @@ static int help_from_focus;
 static int help_for(uint8_t scr) {
   switch (scr) {
     case SCR_GROUPS: case SCR_BANDS: return HELP_BAND;
-    case SCR_CAL:                    return HELP_CAL;
+    case SCR_CAL: case SCR_CAL_HUB: case SCR_PASS: return HELP_CAL;
     case SCR_TUNE:                   return HELP_TUNE;
     case SCR_SCAN: case SCR_SCAN_PROMPT: return HELP_SCAN;
     case SCR_SETTINGS:               return HELP_SETTINGS;
@@ -1591,6 +1854,9 @@ void screen_build(void) {
     case SCR_HELP_INDEX: help_index_build(); break;
     case SCR_SCAN_PROMPT: scan_prompt_build(); break;
     case SCR_TUNE:   tune_build(); break;
+    case SCR_CAL_HUB: cal_hub_build(); break;
+    case SCR_PASS:   pass_build(); break;
+    case SCR_PASS_DONE: pass_done_build(); break;
     default:         main_build(); break;
   }
 }
@@ -1613,6 +1879,9 @@ void screen_input(const ui_event_t *e) {
     case SCR_HELP_INDEX: help_index_input(e); break;
     case SCR_SCAN_PROMPT: scan_prompt_input(e); break;
     case SCR_TUNE:   tune_input(e); break;
+    case SCR_CAL_HUB: cal_hub_input(e); break;
+    case SCR_PASS:   pass_input(e); break;
+    case SCR_PASS_DONE: pass_done_input(e); break;
     default:         main_input(e); break;
   }
 }

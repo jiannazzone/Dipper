@@ -15,14 +15,14 @@ S21, no TDR, no menus nine levels deep.
 
 ## The idea
 
-- **Power on to a short menu:** Band, All-HF scan, Tune, Settings, Help. The
+- **Power on to a short menu:** Band, All-HF scan, Tune, Calibrate, Settings, Help. The
   band on show is highlighted when you pick a band: since power-on, the one
   you used last; at power-up, the one calibrated last.
 - **One main screen:** the SWR curve across the band, the dip marked, and the
   numbers that matter in large type: SWR, frequency, R + jX, 2:1 bandwidth.
 - **Pick a band with big tiles:** HF, VHF, UHF, then the band.
 - **Calibrate with a wizard:** an arrow points at the port, then OPEN, SHORT,
-  LOAD.
+  LOAD. Or every band at once: OPEN on all of them, then SHORT, then LOAD.
 - **Multiband antennas:** one scan across every HF band.
 
 ## Credits

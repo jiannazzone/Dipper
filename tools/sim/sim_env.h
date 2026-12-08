@@ -18,6 +18,7 @@
 #define CAL_LOAD           0                    // nanovna.h
 #define CAL_OPEN           1                    // nanovna.h
 #define CAL_SHORT          2                    // nanovna.h
+#define CAL_TYPE_COUNT     3                    // nanovna.h
 #define GEN_TEST_POINTS    101                  // nanovna.h
 #define GEN_TEST_START     50000000U            // nanovna.h
 #define GEN_TEST_STOP      900000000U           // nanovna.h
@@ -46,6 +47,14 @@ int caldata_save(uint32_t id);
 void cal_collect(uint16_t type);
 void cal_done(void);
 void generator_test(int8_t db[3][GEN_TEST_POINTS]);
+int  caldata_stage(uint32_t id, freq_t start, freq_t stop, int type, const float (*raw)[2]);
+int  caldata_staged(uint32_t id, freq_t start, freq_t stop, int type, float (*raw)[2]);
+void caldata_erase(uint32_t id);
+int  caldata_slot_free(uint32_t taken);
+int  caldata_slot_oldest(uint32_t taken);
+void cal_measure_raw(freq_t start, freq_t stop, uint16_t points, int type);
+void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id);
+#define CAL_STORE_POINTS   51                   // hardware.h
 
 // Settings (config_t's fields the screens use)
 typedef struct { uint16_t _vna_mode; uint8_t _band_mode, _ui_flags; } sim_config_t;
