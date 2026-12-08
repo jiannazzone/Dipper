@@ -731,6 +731,7 @@ void clear_all_config_prop_data(void);
 void ui_init(void);
 void ui_process(void);
 void ui_draw(void);
+uint16_t ui_take_redraw(uint16_t mask);
 
 void handle_touch_interrupt(void);
 

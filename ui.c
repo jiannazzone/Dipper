@@ -379,8 +379,12 @@ static void ui_process_lever(void) {
 
 static void ui_process_touch(void) {
   int status = ui_touch_check();
-  if (status == EVT_TOUCH_PRESSED)
+  if (status == EVT_TOUCH_PRESSED || status == EVT_TOUCH_DOWN) {
+    // Placeholder: a tap redraws the screen. Wait for release so the
+    // next touch is seen as a new press.
+    touch_wait_release();
     request_to_redraw(REDRAW_ALL);
+  }
 }
 
 void ui_process(void) {
@@ -393,11 +397,20 @@ void ui_process(void) {
   operation_requested = OP_NONE;
 }
 
-// Draw what changed since the last call, then clear the requests
+// Atomically read and clear redraw requests (shell commands may set them from another thread)
+uint16_t ui_take_redraw(uint16_t mask) {
+  chSysLock();
+  uint16_t r = redraw_request & mask;
+  redraw_request&= ~r;
+  chSysUnlock();
+  return r;
+}
+
+// Draw what changed since the last call
 void ui_draw(void) {
-  if (redraw_request & REDRAW_CLRSCR)
+  uint16_t r = ui_take_redraw(~REDRAW_BACKUP);
+  if (r & REDRAW_CLRSCR)
     ui_draw_placeholder();
-  redraw_request = 0;
 }
 
 void handle_button_interrupt(uint16_t channel) {

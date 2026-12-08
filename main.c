@@ -240,7 +240,7 @@ static THD_FUNCTION(Thread1, arg)
       request_to_redraw(REDRAW_PLOT);
     }
 #ifdef __USE_BACKUP__
-    if (redraw_request & REDRAW_BACKUP)
+    if (ui_take_redraw(REDRAW_BACKUP))
       update_backup_data();
 #endif
     // Update the screen
