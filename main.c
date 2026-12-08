@@ -959,8 +959,9 @@ VNA_SHELL_FUNCTION(cmd_scan)
   }
   if (argc >= 3) {
     points = my_atoui(argv[2]);
-    if (points == 0 || points > SWEEP_POINTS_MAX) {
-      shell_printf("sweep points exceeds range " define_to_STR(SWEEP_POINTS_MAX) VNA_SHELL_NEWLINE_STR);
+    // Need at least 2 points: set_frequencies() divides the span by (points - 1)
+    if (points < 2 || points > SWEEP_POINTS_MAX) {
+      shell_printf("sweep points must be 2.." define_to_STR(SWEEP_POINTS_MAX) VNA_SHELL_NEWLINE_STR);
       return;
     }
     sweep_points = points;
@@ -1463,7 +1464,9 @@ VNA_SHELL_FUNCTION(cmd_cal)
       cal_status &= ~CALSTAT_APPLY;
       return;
     case 6:
-      cal_status = 0;
+      // Keep the interpolation flag: it says whether the sweep range matches
+      // the calibration range, and only update_frequencies() sets it
+      cal_status &= CALSTAT_INTERPOLATED;
       return;
     default:
       break;
@@ -1479,7 +1482,7 @@ VNA_SHELL_FUNCTION(cmd_save)
     request_to_redraw(REDRAW_CAL_STATUS);
     return;
   }
-  shell_printf("usage: %s 0..%d" VNA_SHELL_NEWLINE_STR, SAVEAREA_MAX-1, "save");
+  shell_printf("usage: %s 0..%d" VNA_SHELL_NEWLINE_STR, "save", SAVEAREA_MAX-1);
 }
 
 VNA_SHELL_FUNCTION(cmd_recall)
@@ -1490,7 +1493,7 @@ VNA_SHELL_FUNCTION(cmd_recall)
       shell_printf("Err, default load" VNA_SHELL_NEWLINE_STR);
     return;
   }
-  shell_printf("usage: %s 0..%d" VNA_SHELL_NEWLINE_STR, SAVEAREA_MAX-1, "recall");
+  shell_printf("usage: %s 0..%d" VNA_SHELL_NEWLINE_STR, "recall", SAVEAREA_MAX-1);
 }
 
 void set_electrical_delay(float seconds)
