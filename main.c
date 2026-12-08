@@ -1464,7 +1464,9 @@ VNA_SHELL_FUNCTION(cmd_cal)
       cal_status &= ~CALSTAT_APPLY;
       return;
     case 6:
-      cal_status = 0;
+      // Keep the interpolation flag: it says whether the sweep range matches
+      // the calibration range, and only update_frequencies() sets it
+      cal_status &= CALSTAT_INTERPOLATED;
       return;
     default:
       break;
