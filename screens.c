@@ -691,8 +691,8 @@ static void cal_done_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
-// Menu: the root, where Dipper powers up (doc/ui-plan.md). Tune,
-// Settings and Help join it with #28, #18 and #29.
+// Menu: the root, where Dipper powers up (doc/ui-plan.md). Tune joins it
+// with #28.
 //*******************************************************************************
 #define ROW_H 48
 static void open_scan(void);
@@ -1216,7 +1216,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "NO CAL: not calibrated",
   // HELP_CAL
   "OPEN, SHORT, LOAD on PORT 1 (right), MEASURE each.\n\n"
-  "Saved for this band; loads by itself.\n\n"
+  "Saved for this band (All HF: every HF band without its own); loads by itself.\n\n"
   "Wrong part? Check PORT 1.\n\n"
   "Hold: stop, keep the old calibration.",
   // HELP_SCAN
@@ -1224,7 +1224,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Tap a band to open it.\n\n"
   "*: no calibration (Menu, Calibrate All HF)",
   // HELP_SETTINGS
-  "Tap or push to change. Saved at once.\n\n"
+  "Tap or push a row to change or open it. Saved at once.\n\n"
   "Generator chip: CHECK FOR ME finds it.\n\n"
   "Touch calibration: push to skip.",
 };
@@ -1238,8 +1238,9 @@ static int help_for(uint8_t scr) {
     case SCR_GROUPS: case SCR_BANDS: return HELP_BAND;
     case SCR_CAL:                    return HELP_CAL;
     case SCR_SCAN:                   return HELP_SCAN;
-    case SCR_SETTINGS: case SCR_GEN_CHECK: return HELP_SETTINGS;
-    case SCR_CHIP:                   return chip_from == SCR_WELCOME ? -1 : HELP_SETTINGS;
+    case SCR_SETTINGS:               return HELP_SETTINGS;
+    case SCR_CHIP: case SCR_GEN_CHECK:                     // Settings' pages; none at first boot
+                                     return chip_from == SCR_WELCOME ? -1 : HELP_SETTINGS;
     default:                         return -1;
   }
 }

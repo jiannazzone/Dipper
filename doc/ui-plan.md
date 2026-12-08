@@ -153,7 +153,7 @@ Afterwards the range swept before comes back.
 The root: Dipper powers up here, and back from the main screen, All-HF scan,
 Settings and Calibrate All HF comes here. Rows: **SWR: 20m** (back to sweeping
 the band swept last, with its range), Band, All-HF scan, Calibrate All HF,
-Settings; Tune and Help join it as they are built. A band's own calibration
+Settings, Help; Tune joins it with #28. A band's own calibration
 starts from CAL on the main screen, so the menu has no plain Calibrate.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))

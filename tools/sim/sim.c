@@ -525,7 +525,37 @@ int main(int argc, char **argv) {
     shot("106-help-from-band-picker");
     ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back to the picker
     shot("107-back-to-band-picker");
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the menu
+
+    // Mid-scan: help pauses the scan, back resumes it where it was
+    set_band("20m");
+    double was_start = f_start;
+    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // from Band to All-HF scan
+    for (int k = 0; k < 3; k++) sweep_efhw();         // 160m, 80m, 60m in; 40m sweeping
+    double mid_start = f_start;
+    ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
+    sweep_efhw(); sweep_efhw();                       // sweeps go on while help is on show
+    if (f_start != mid_start) { printf("  FAIL the scan moved on while help was on show\n"); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back to the scan
+    shot("108-scan-after-help");
+    for (int k = 0; k < 7; k++) sweep_efhw();         // 40m to 10m
+    shot("109-scan-done-after-help");
+    if (f_start != was_start) { printf("  FAIL the scan did not finish and restore the range\n"); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the menu
+
+    // Mid-calibration: help on the wrong-part warning, back to the same step
+    ev(UI_EV_TAP, 0, 0, 120, 58);                     // SWR: 20m
+    sweep_antenna(14.12e6, 44, 20);
+    ev(UI_EV_TAP, 0, 0, 120, 300);                    // CAL
+    sim_part = CAL_OPEN; ev(UI_EV_PUSH, 0, 0, 0, 0);  // OPEN
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // the OPEN again on the SHORT step: wrong part
+    ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
+    shot("110-help-mid-calibration");
     ev(UI_EV_HOLD, 0, 0, 0, 0);
+    shot("111-cal-wrong-part-after-help");            // still "Reads like an OPEN"
+    sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0); // TRY AGAIN, the SHORT on
+    shot("112-cal-load-after-help");
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // stop
   }
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
