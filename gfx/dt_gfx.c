@@ -28,13 +28,12 @@ typedef struct {
 _Static_assert(sizeof(dt_prim_t) == DT_PRIM_BYTES, "DT_PRIM_BYTES must match dt_prim_t");
 #endif
 
-// Fonts by index, so a text primitive holds one byte instead of a pointer.
-// Only fonts listed here can be drawn; the others are left out of the build.
-static const dt_font_t *const fonts[] = {&dt_font_huge, &dt_font_title, &dt_font_big, &dt_font_body,
-                                         &dt_font_bodyb, &dt_font_small};
+// Fonts by index (dt_font_table, generated with the fonts), so a text
+// primitive holds one byte instead of a pointer
+#define fonts dt_font_table
 static uint8_t font_index(const dt_font_t *f) {
-  for (uint8_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) if (fonts[i] == f) return i;
-  return 3;                                                  // body
+  for (uint8_t i = 0; i < DT_FONT_COUNT; i++) if (fonts[i] == f) return i;
+  return DT_FONT_DEFAULT;
 }
 
 // Display list storage lives in caller-provided memory (part of spi_buffer, so
