@@ -410,24 +410,28 @@ int main(int argc, char **argv) {
   sweep_efhw();
   shot("66-main-15m-from-scan");
 
-  // Without the All HF calibration: bands with none of their own are starred
+  // Without the All HF calibration: the scan asks first
   for (int i = 0; i < n_sim_cals; i++)
     if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
-  for (int k = 0; k < 10; k++) sweep_efhw();
-  shot("67-scan-no-cal");
-  ev(UI_EV_TAP, 0, 0, 10, 10);                        // back: the menu, scan highlighted
-  ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
-  shot("68-cal-all-hf");                              // Calibrate All HF
-  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // cancel: the menu, back on 15m
+  shot("67-scan-prompt");                             // which bands, CALIBRATE highlighted
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // CALIBRATE: All HF
+  shot("68-cal-all-hf");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // cancel: back to the prompt, on 15m
   shot("68a-cal-all-hf-cancelled");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Calibrate All HF again
+  ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // SCAN ANYWAY
+  for (int k = 0; k < 10; k++) sweep_efhw();
+  shot("68b-scan-no-cal");                            // "no cal" in words
+  ev(UI_EV_TAP, 0, 0, 60, 300);                       // CAL ALL HF
   sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
   sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("69-cal-all-hf-done");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // DONE: the menu, back on 15m
-  shot("69b-menu-after-all-hf");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // DONE: the scan runs, with All HF
+  shot("69b-scan-after-all-hf");
+  for (int k = 0; k < 10; k++) sweep_efhw();
+  shot("69c-scan-all-hf");                            // every band calibrated
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the menu
   ev(UI_EV_TAP, 0, 0, 120, 58);                       // SWR: 15m, now on All HF: CAL ~
   sweep_efhw();
   shot("70-main-15m-all-hf");
