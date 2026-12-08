@@ -126,6 +126,7 @@ CSRC = $(STARTUPSRC) \
        fonts/Font5x7.c \
        fonts/Font6x10.c \
        usbcfg.c \
+       gfx/dt_gfx.c gfx/dt_fonts.c \
        main.c common.c si5351.c tlv320aic3204.c dsp.c ui.c lcd.c data_storage.c hardware.c vna_math.c
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
@@ -218,7 +219,7 @@ UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 UADEFS =
 
 # List all user directories here
-UINCDIR =
+UINCDIR = gfx
 
 # List the user directory to look for the libraries here
 ULIBDIR =

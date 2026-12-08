@@ -644,6 +644,7 @@ void lcd_vector_draw(int x, int y, const vector_data *v);
 
 uint32_t lcd_send_register(uint8_t cmd, uint8_t len, const uint8_t *data);
 void     lcd_set_flip(bool flip);
+void     lcd_set_rotation(uint8_t r);
 
 // SD Card support, discio functions for FatFS lib implemented in ili9341.c
 #ifdef  __USE_SD_CARD__

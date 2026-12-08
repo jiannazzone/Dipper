@@ -21,13 +21,31 @@
 
 /*
  * Dipper input layer: jog switch, resistive touch panel, touch calibration,
- * DFU entry and a placeholder screen. NanoVNA-D's landscape menus, keypads
- * and file browser have been removed; the portrait UI replaces this screen.
+ * DFU entry, and a portrait test screen drawn with dt_gfx. NanoVNA-D's
+ * landscape menus, keypads and file browser have been removed; the portrait
+ * UI (doc/ui-plan.md) replaces the test screen.
  */
 
 #include "nanovna.h"
 #include "hal.h"
+#include "dt_gfx.h"
 #include <string.h>
+
+// Screen orientation. dt_gfx screens are portrait with the ports on top
+// (rotation 1, MADCTL MY on the ILI9341); 'config flip 1' turns them over.
+// Touch calibration, the touch test and the DFU message still draw landscape
+// with lcd.c's own text.
+#define UI_ROT_PORTRAIT       1
+#define UI_ROT_PORTRAIT_FLIP  3
+
+static void ui_set_portrait(void) {
+  lcd_bulk_finish();
+  lcd_set_rotation(VNA_MODE(VNA_MODE_FLIP_DISPLAY) ? UI_ROT_PORTRAIT_FLIP : UI_ROT_PORTRAIT);
+}
+
+static void ui_set_landscape(void) {
+  lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
+}
 
 // Use size optimization (UI not need fast speed, better have smallest size)
 #pragma GCC optimize ("Os")
@@ -273,6 +291,7 @@ static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *dat
 }
 
 void ui_touch_cal_exec(void) {
+  ui_set_landscape();
   const uint16_t x1 = CALIBRATION_OFFSET - TOUCH_MARK_X;
   const uint16_t y1 = CALIBRATION_OFFSET - TOUCH_MARK_Y;
   const uint16_t x2 = LCD_WIDTH  - 1 - CALIBRATION_OFFSET - TOUCH_MARK_X;
@@ -305,6 +324,7 @@ void ui_touch_position(int *x, int *y) {
 void ui_touch_draw_test(void) {
   int x0, y0;
   int x1, y1;
+  ui_set_landscape();
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   lcd_clear_screen();
   lcd_drawstring(10, LCD_HEIGHT - FONT_GET_HEIGHT, "TOUCH TEST: DRAG PANEL, PRESS BUTTON TO FINISH");
@@ -329,6 +349,7 @@ void ui_touch_draw_test(void) {
 #ifdef __DFU_SOFTWARE_MODE__
 void ui_enter_dfu(void) {
   touch_stop_watchdog();
+  ui_set_landscape();
   int x = 5, y = 20;
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   // leave a last message
@@ -362,17 +383,106 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
 }
 
 //*******************************************************************************
-// Placeholder screen (replaced by the portrait UI in stage 2)
+// Test screen, drawn with dt_gfx (replaced by the main SWR screen, #13)
 //*******************************************************************************
-static void ui_draw_placeholder(void) {
-  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
-  lcd_clear_screen();
-  lcd_drawstring_size("Dipper", 10, 10, 4);
-  lcd_printf(10, 60, "Version " DIPPER_VERSION "\nNanoVNA-D %s core\n\nS11 analyzer core. Connect over USB.", NANOVNA_VERSION);
+// Dark theme colours (doc/ui-plan.md)
+#define C_BG      DT_RGB(0x0B, 0x0E, 0x12)
+#define C_FG      DT_RGB(0xF4, 0xF6, 0xF8)
+#define C_DIM     DT_RGB(0x9A, 0xA4, 0xAF)
+#define C_PANEL   DT_RGB(0x15, 0x1B, 0x22)
+#define C_ACCENT  DT_RGB(0x46, 0xC8, 0xE8)
+#define C_GOOD    DT_RGB(0x5B, 0xE3, 0x9A)
+#define C_OK      DT_RGB(0xFF, 0xC8, 0x5C)
+#define C_HIGH    DT_RGB(0xFF, 0x8A, 0x7A)
+#define C_GRID    DT_RGB(0x33, 0x40, 0x4D)
+
+// spi_buffer holds the strip being sent (its first rows) and the display list
+// (the rest). FatFs also keeps its buffers there, but only between frames.
+// One row at a time, as on DipStick-H: the display list then costs no RAM.
+#define UI_STRIP_ROWS 1
+_Static_assert((SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t) >= DT_GFX_MIN_MEMORY + 256,
+               "spi_buffer has no room for the display list");
+
+static bool ui_have_sweep;      // measured[] holds a finished sweep
+
+static void ui_flush(int y, int h, const uint16_t *buf) {
+  (void)buf;                    // buf is spi_buffer, which lcd_bulk() sends
+  lcd_bulk(0, y, DT_LCD_W, h);
+}
+
+static float ui_swr(int i) {
+  float re = measured[0][i][0], im = measured[0][i][1];
+  float g = vna_sqrtf(re * re + im * im);
+  if (g >= 0.999f) return 999.0f;
+  return (1.0f + g) / (1.0f - g);
+}
+
+static int ui_chart_y(float swr, int top, int h) {   // SWR 1 at the bottom, 4 and over at the top
+  if (swr > 4.0f) swr = 4.0f;
+  return top + (int)((1.0f - (swr - 1.0f) / 3.0f) * (h - 1) + 0.5f);
+}
+
+static void ui_draw_test_screen(void) {
+  char s[40];
+  dt_gfx_set_memory(&spi_buffer[UI_STRIP_ROWS * DT_LCD_W], (SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t));
+  dt_gfx_begin(C_BG);
+
+  // Status bar
+  dt_rect(0, 0, DT_W, 24, C_PANEL);
+  dt_text(8, 2, &dt_font_big, C_ACCENT, DT_LEFT, "Dipper");
+  dt_text(DT_W - 8, 5, &dt_font_small, C_DIM, DT_RIGHT, DIPPER_VERSION);
+
+  // Lowest SWR in the sweep
+  int n = sweep_points, dip = 0;
+  for (int i = 1; i < n; i++)
+    if (ui_swr(i) < ui_swr(dip)) dip = i;
+  float swr = ui_swr(dip);
+  dt_text(10, 32, &dt_font_small, C_DIM, DT_LEFT, "LOWEST SWR");
+  if (!ui_have_sweep) {
+    dt_text(10, 56, &dt_font_title, C_FG, DT_LEFT, "Sweeping...");
+  } else {
+    if (swr >= 10.0f) dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, "HI");
+    else { plot_printf(s, sizeof s, "%.2f", swr); dt_text(8, 44, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
+    const char *word = swr <= 1.5f ? "GOOD" : swr <= 2.0f ? "OK" : swr <= 3.0f ? "HIGH" : "VERY HIGH";
+    const char *note = swr <= 1.5f ? "under 1.5:1" : swr <= 2.0f ? "under 2:1" : swr <= 3.0f ? "over 2:1" : "over 3:1";
+    dt_color_t qc = swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_OK : C_HIGH;
+    dt_text(DT_W - 10, 58, &dt_font_big, qc, DT_RIGHT, word);
+    dt_text(DT_W - 10, 78, &dt_font_small, C_DIM, DT_RIGHT, note);
+    plot_printf(s, sizeof s, "at %.3f MHz", getFrequency(dip) / 1e6f);
+    dt_text(10, 106, &dt_font_big, C_FG, DT_LEFT, dt_strdup(s));
+  }
+
+  // Sweep and calibration
+  plot_printf(s, sizeof s, "%.3f to %.3f MHz, %d points", getFrequency(0) / 1e6f, getFrequency(n - 1) / 1e6f, n);
+  dt_text(10, 130, &dt_font_small, C_DIM, DT_LEFT, dt_strdup(s));
+  bool cal = cal_status & CALSTAT_APPLY;
+  dt_text(10, 146, &dt_font_bodyb, cal ? C_GOOD : C_OK, DT_LEFT, cal ? "CAL ON" : "NO CAL");
+
+  // SWR chart
+  const int cx = 8, cy = 166, cw = 224, ch = 110;
+  dt_frame(cx, cy, cw, ch, 1, C_GRID);
+  dt_hdash(cx + 1, ui_chart_y(2.0f, cy + 1, ch - 2), cw - 2, 1, 3, 3, C_GRID);
+  dt_text(cx + 4, ui_chart_y(2.0f, cy + 1, ch - 2) - 15, &dt_font_small, C_DIM, DT_LEFT, "2:1");
+  int16_t *xy = ui_have_sweep ? dt_points(n) : NULL;
+  if (xy) {
+    for (int i = 0; i < n; i++) {
+      xy[2 * i]     = cx + 1 + i * (cw - 3) / (n - 1);
+      xy[2 * i + 1] = ui_chart_y(ui_swr(i), cy + 1, ch - 2);
+    }
+    dt_polyline(xy, n, 2, C_ACCENT);
+    dt_circle(xy[2 * dip] * 16, xy[2 * dip + 1] * 16, 4 * 16, 2, C_FG);
+  }
+
+  // Footer
+  dt_text(DT_W / 2, 286, &dt_font_small, C_DIM, DT_CENTER, "Stage 2 test screen");
+  dt_text(DT_W / 2, 302, &dt_font_small, C_DIM, DT_CENTER, "Sweeps and calibrates over USB");
+
+  ui_set_portrait();
+  dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP_ROWS * DT_LCD_W, ui_flush);
 }
 
 static void ui_process_lever(void) {
-  // Placeholder: any jog event redraws the screen
+  // Test screen: any jog event redraws it
   if (ui_button_check())
     request_to_redraw(REDRAW_ALL);
 }
@@ -380,7 +490,7 @@ static void ui_process_lever(void) {
 static void ui_process_touch(void) {
   int status = ui_touch_check();
   if (status == EVT_TOUCH_PRESSED || status == EVT_TOUCH_DOWN) {
-    // Placeholder: a tap redraws the screen. Wait for release so the
+    // Test screen: a tap redraws it. Wait for release so the
     // next touch is seen as a new press.
     touch_wait_release();
     request_to_redraw(REDRAW_ALL);
@@ -409,8 +519,9 @@ uint16_t ui_take_redraw(uint16_t mask) {
 // Draw what changed since the last call
 void ui_draw(void) {
   uint16_t r = ui_take_redraw(~REDRAW_BACKUP);
-  if (r & REDRAW_CLRSCR)
-    ui_draw_placeholder();
+  if (r & REDRAW_PLOT) ui_have_sweep = true;
+  if (r & (REDRAW_CLRSCR | REDRAW_PLOT | REDRAW_FREQUENCY | REDRAW_CAL_STATUS))
+    ui_draw_test_screen();
 }
 
 void handle_button_interrupt(uint16_t channel) {
