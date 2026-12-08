@@ -40,6 +40,7 @@ freq_t getFrequency(uint16_t idx);
 int adc_vbat_read(void);
 int caldata_find(freq_t start, freq_t stop, bool exact);
 void select_range(freq_t start, freq_t stop);
+void set_cw(freq_t f, uint16_t points);
 int caldata_slot_for(freq_t start, freq_t stop);
 int caldata_save(uint32_t id);
 void cal_collect(uint16_t type);

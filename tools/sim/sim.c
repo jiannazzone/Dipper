@@ -85,6 +85,8 @@ static void sim_cal_band(const char *name) {
   uint32_t a, z; band_sweep(band_named(name), &a, &z);
   sim_cals[n_sim_cals].a = a; sim_cals[n_sim_cals++].z = z;
 }
+void set_cw(freq_t f, uint16_t points) { f_start = f_stop = f; sim_sweep_points = points; }
+
 // Sweep a band from the table, as the band picker does
 static void set_band(const char *name) {
   uint32_t a, z; band_sweep(band_named(name), &a, &z);
@@ -396,7 +398,7 @@ int main(int argc, char **argv) {
   set_band("20m"); sweep_efhw();
   ev(UI_EV_TAP, 0, 0, 200, 300);                      // MENU
   shot("60-menu");
-  ev(UI_EV_STEP, 1, 2, 0, 0);
+  ev(UI_EV_STEP, 1, 3, 0, 0);
   shot("61-menu-jog-scan");
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // All-HF scan: sweeping 160m
   shot("62-scan-start");
@@ -413,7 +415,7 @@ int main(int argc, char **argv) {
   // Without the All HF calibration: the scan asks first
   for (int i = 0; i < n_sim_cals; i++)
     if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
-  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("67-scan-prompt");                             // which bands, CALIBRATE highlighted
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // CALIBRATE: All HF
   shot("68-cal-all-hf");
@@ -513,12 +515,12 @@ int main(int argc, char **argv) {
   {
     extern int help_bottom;
     static const char *const page[] = {"100-help-main", "101-help-menu", "102-help-band",
-                                       "103-help-cal", "104-help-scan", "105-help-settings"};
+                                       "103-help-cal", "103a-help-tune", "104-help-scan", "105-help-settings"};
     screen_init(false);                               // a normal start: the menu
     ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Help
     shot("099-help-index");
-    for (int k = 0; k < 6; k++) {
-      ev(UI_EV_TAP, 0, 0, 120, 32 + 44 * k + 22);
+    for (int k = 0; k < 7; k++) {
+      ev(UI_EV_TAP, 0, 0, 120, 32 + 41 * k + 20);
       shot(page[k]);
       if (help_bottom > DT_H - 4) { printf("  FAIL %s runs off the screen (to %d)\n", page[k], help_bottom); fails++; }
       ev(UI_EV_HOLD, 0, 0, 0, 0);
@@ -534,7 +536,7 @@ int main(int argc, char **argv) {
     // Mid-scan: help pauses the scan, back resumes it where it was
     set_band("20m");
     double was_start = f_start;
-    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // from Band to All-HF scan
+    ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // from Band past Tune to All-HF scan
     for (int k = 0; k < 3; k++) sweep_efhw();         // 160m, 80m, 60m in; 40m sweeping
     double mid_start = f_start;
     ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
@@ -560,6 +562,53 @@ int main(int argc, char **argv) {
     sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0); // TRY AGAIN, the SHORT on
     shot("112-cal-load-after-help");
     ev(UI_EV_HOLD, 0, 0, 0, 0);                       // stop
+  }
+
+  // Tune: 20m's centre, a dipole resonant a little low; jog towards it
+  {
+    screen_init(false);
+    set_band("20m"); sweep_antenna(14.12e6, 44, 20);
+    ev(UI_EV_TAP, 0, 0, 120, 32 + 48 * 2 + 24);       // Tune: pick a band
+    shot("119-tune-pick-a-band");                     // HF highlighted
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // HF
+    shot("119a-tune-hf-bands");                       // 20m highlighted
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // 20m
+    shot("120-tune-finding-the-dip");
+    sweep_antenna(14.12e6, 44, 20);                   // the band: the dip at 14.120
+    if (fabs(f_start - 14.12e6) > 6e3 || f_stop != f_start) {          // within one sweep step (5.6 kHz)
+      printf("  FAIL Tune did not start at the dip (%.0f)\n", f_start); fails++; }
+    sweep_antenna(14.12e6, 44, 20);                   // the first reading there
+    shot("121-tune-at-the-dip");
+    for (int k = 0; k < 5; k++) { ev(UI_EV_STEP, 1, 1, 0, 0); sweep_antenna(14.12e6, 44, 20); }   // up 50 kHz
+    shot("122-tune-14160");                           // 14.120 first, then whole 10 kHz
+    if (f_start != 14160000) { printf("  FAIL 10 kHz steps from 14.119 went to %.0f, not 14.160\n", f_start); fails++; }
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // step 100 kHz: no move
+    if (f_start != 14160000) { printf("  FAIL changing the step moved the frequency\n"); fails++; }
+    ev(UI_EV_TAP, 0, 0, 200, 300); sweep_antenna(14.12e6, 44, 20);   // +: 14.200, a whole 100 kHz; worse, the tick stays at the dip
+    if (f_start != 14200000) { printf("  FAIL + with 100 kHz from 14.160 went to %.0f, not 14.200\n", f_start); fails++; }
+    shot("123-tune-best-tick");
+    for (int k = 0; k < 9; k++) ev(UI_EV_TAP, 0, 0, 200, 300);       // up to the edge of the sweep
+    sweep_antenna(14.12e6, 44, 20);
+    shot("124-tune-at-the-edge");                     // 14.455, no further
+    if (f_start != 14455000) { printf("  FAIL Tune left its sweep (%.0f)\n", f_start); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // the picker: 2m, to check the readout
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // VHF
+    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // 2m
+    sweep_antenna(146.2e6, 50, 12); sweep_antenna(146.2e6, 50, 12);
+    ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // step 1 kHz
+    ev(UI_EV_STEP, 1, 1, 0, 0); sweep_antenna(146.2e6, 50, 12);
+    shot("124a-tune-2m-1khz");                        // 146.xxx, every kHz shown
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+    ev(UI_EV_STEP, 1, 5, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);                             // back to 20m
+    sweep_antenna(14.12e6, 44, 20); sweep_antenna(14.12e6, 44, 20);
+    ev(UI_EV_TAP, 0, 0, 228, 12);                     // ?
+    shot("125-help-tune");
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);          // back to Tune, then the picker
+    shot("126-picker-after-tune");                    // 20m highlighted, to tune again
+    if (f_start != 13895000 || f_stop != 14455000 || sim_sweep_points != 101) {
+      printf("  FAIL Tune did not put the sweep back\n"); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);          // groups, the menu
+    shot("127-menu-after-tune");                      // Tune highlighted
   }
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
