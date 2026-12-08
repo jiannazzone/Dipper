@@ -1,5 +1,5 @@
 /*
- * Dude Tested UI drawing layer, see dt_gfx.h
+ * Drawing layer, see dt_gfx.h
  * GPL v3 or later, same as NanoVNA-D.
  */
 #include <string.h>
@@ -8,11 +8,6 @@
 #include <stdio.h>
 #endif
 #include "dt_gfx.h"
-
-// Display list limits: the simulator's peaks over every screen, with a little room
-#define DT_MAX_PRIMS   108
-#define DT_MAX_POINTS  420                      // int16 coordinates
-#define DT_TEXT_POOL  2048
 
 enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS, P_CIRCLE };
 
@@ -29,44 +24,17 @@ typedef struct {
   uint8_t  type;
   uint8_t  a, b, f;                      // dash on / off, thickness, scale, text length, font, stride
 } dt_prim_t;
+#if UINTPTR_MAX == 0xFFFFFFFF
+_Static_assert(sizeof(dt_prim_t) == DT_PRIM_BYTES, "DT_PRIM_BYTES must match dt_prim_t");
+#endif
 
-// Fonts by index, so a text primitive holds one byte instead of a pointer
+// Fonts by index, so a text primitive holds one byte instead of a pointer.
+// Only fonts listed here can be drawn; the others are left out of the build.
 static const dt_font_t *const fonts[] = {&dt_font_huge, &dt_font_title, &dt_font_big, &dt_font_body,
-                                         &dt_font_bodyb, &dt_font_small, &dt_font_star16, &dt_font_star24};
+                                         &dt_font_bodyb, &dt_font_small};
 static uint8_t font_index(const dt_font_t *f) {
   for (uint8_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) if (fonts[i] == f) return i;
   return 3;                                                  // body
-}
-
-//------------------------------------------------------------------------------
-// Layout to LCD. Primitives are scaled as they are added, so rendering and the
-// display list work in LCD pixels. Edges are scaled, not sizes, so shapes that
-// touch in the layout still touch; nothing drawn shrinks to nothing.
-//------------------------------------------------------------------------------
-static int scale_to(int v, int to, int from) {                // nearest, also below zero
-  int n = v * to + from / 2;
-  return n >= 0 ? n / from : -((from - 1 - n) / from);
-}
-#define SX(x) scale_to(x, DT_LCD_W, DT_W)
-#define SY(y) scale_to(y, DT_LCD_H, DT_H)
-// Line thickness: 1 and 2 stay as they are (traces stay bold), thicker ones shrink
-static int thick_px(int t) { return t <= 2 ? t : (3 * t + 2) / 4; }
-// Line box heights of the fonts in the 320 x 480 layout (DipStick's original
-// sizes), to centre the H's fonts in them
-static const uint8_t layout_h[] = {88, 36, 25, 17, 17, 15, 21, 30};
-
-void dt_lcd_to_layout(int *x, int *y) { *x = scale_to(*x, DT_W, DT_LCD_W); *y = scale_to(*y, DT_H, DT_LCD_H); }
-// Scaling up and back down by the same ratio returns the same LCD pixel
-int dt_lcd_dx(int x, int px) { return scale_to(SX(x) + px, DT_W, DT_LCD_W); }
-int dt_lcd_dy(int y, int px) { return scale_to(SY(y) + px, DT_H, DT_LCD_H); }
-int dt_bits_px(int scale) { int s = (scale * DT_LCD_H + DT_H / 2) / DT_H; return s < 1 ? 1 : s; }
-
-// Box edges to LCD: at least one pixel each way when the box has any size
-static void scale_box(int *x, int *y, int *w, int *h) {
-  int x0 = SX(*x), x1 = SX(*x + *w), y0 = SY(*y), y1 = SY(*y + *h);
-  if (x1 <= x0) x1 = x0 + 1;
-  if (y1 <= y0) y1 = y0 + 1;
-  *x = x0; *y = y0; *w = x1 - x0; *h = y1 - y0;
 }
 
 // Display list storage lives in caller-provided memory (part of spi_buffer, so
@@ -122,7 +90,6 @@ const char *dt_strdup(const char *s) {
 
 void dt_rect(int x, int y, int w, int h, dt_color_t c) {
   if (w <= 0 || h <= 0) return;
-  scale_box(&x, &y, &w, &h);
   dt_prim_t *p = add(P_RECT, c);
   if (!p) return;
   p->x = x; p->y = y; p->w = w; p->h = h;
@@ -139,16 +106,18 @@ void dt_hline(int x, int y, int w, int t, dt_color_t c) { dt_rect(x, y, w, t, c)
 void dt_vline(int x, int y, int h, int t, dt_color_t c) { dt_rect(x, y, t, h, c); }
 
 void dt_hdash(int x, int y, int w, int t, int on, int off, dt_color_t c) {
-  scale_box(&x, &y, &w, &t);
-  on = SX(on) > 0 ? SX(on) : 1; off = SX(off) > 0 ? SX(off) : 1;
+  if (w <= 0 || t <= 0) return;
+  if (on < 1) on = 1;
+  if (off < 1) off = 1;
   dt_prim_t *p = add(P_HDASH, c);
   if (!p) return;
   p->x = x; p->y = y; p->w = w; p->h = t; p->a = on; p->b = off;
 }
 
 void dt_vdash(int x, int y, int h, int t, int on, int off, dt_color_t c) {
-  scale_box(&x, &y, &t, &h);
-  on = SY(on) > 0 ? SY(on) : 1; off = SY(off) > 0 ? SY(off) : 1;
+  if (h <= 0 || t <= 0) return;
+  if (on < 1) on = 1;
+  if (off < 1) off = 1;
   dt_prim_t *p = add(P_VDASH, c);
   if (!p) return;
   p->x = x; p->y = y; p->w = t; p->h = h; p->a = on; p->b = off;
@@ -161,7 +130,7 @@ static dt_prim_t *add_points(uint8_t type, const int16_t *xy, int n, dt_color_t 
   int minx = 32767, miny = 32767, maxx = -32768, maxy = -32768;
   int16_t *dst = &points[n_points];
   for (int i = 0; i < n; i++) {
-    int x = SX(xy[2 * i]), y = SY(xy[2 * i + 1]);
+    int x = xy[2 * i], y = xy[2 * i + 1];
     dst[2 * i] = x; dst[2 * i + 1] = y;
     if (x < minx) minx = x;
     if (x > maxx) maxx = x;
@@ -185,8 +154,6 @@ int16_t *dt_points(int n) {
 
 void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt_color_t c) {
   if (n <= 0 || scale <= 0) return;
-  x = SX(x); y = SY(y);
-  scale = dt_bits_px(scale);                               // square modules, at least one pixel
   dt_prim_t *p = add(P_BITS, c);
   if (!p) return;
   p->x = x; p->y = y; p->w = p->h = n * scale; p->a = scale;
@@ -194,7 +161,7 @@ void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt
 }
 
 void dt_polyline(const int16_t *xy, int n, int thick, dt_color_t c) {
-  thick = thick_px(thick);
+  if (thick < 1) thick = 1;
   dt_prim_t *p = add_points(P_LINE, xy, n, c);
   if (!p) return;
   p->a = thick;
@@ -203,9 +170,6 @@ void dt_polyline(const int16_t *xy, int n, int thick, dt_color_t c) {
 
 void dt_circle(int cx16, int cy16, int r16, int thick, dt_color_t c) {
   if (r16 <= 0 || thick <= 0) return;
-  cx16 = cx16 * DT_LCD_W / DT_W; cy16 = cy16 * DT_LCD_H / DT_H;
-  r16 = r16 * DT_LCD_H / DT_H;                             // radius: see DT_XR()
-  thick = thick_px(thick);
   dt_prim_t *p = add(P_CIRCLE, c);
   if (!p) return;
   int ext = r16 + thick * 8 + 15;                      // outer edge, rounded up (1/16 px)
@@ -229,19 +193,13 @@ static int lcd_text_width(const dt_font_t *f, const char *s, int n) {
   }
   return w;
 }
-int dt_text_width_n(const dt_font_t *f, const char *s, int n) {
-  int w = lcd_text_width(f, s, n);
-  w = (w * DT_W + DT_LCD_W - 1) / DT_LCD_W;                // layout pixels, rounded up
-  return w;
-}
+int dt_text_width_n(const dt_font_t *f, const char *s, int n) { return lcd_text_width(f, s, n); }
 int dt_text_width(const dt_font_t *f, const char *s) { return dt_text_width_n(f, s, 0x7fff); }
 
 void dt_text_n(int x, int y, const dt_font_t *f, dt_color_t c, int align, const char *s, int n) {
   if (!s || !*s || n <= 0) return;
   if (n > 255) n = 255;
   int w = lcd_text_width(f, s, n);
-  x = SX(x);
-  y = SY(y) + ((layout_h[font_index(f)] * DT_LCD_H / DT_H) - f->height) / 2;   // centred in the scaled line box
   if (align == DT_CENTER) x -= w / 2;
   else if (align == DT_RIGHT) x -= w;
   dt_prim_t *p = add(P_TEXT, c);
@@ -261,13 +219,6 @@ static uint16_t *band;          // current band buffer
 static int band_y, band_h;
 
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
-
-static inline void put(int x, int y, dt_color_t c) {
-  if ((unsigned)x >= DT_LCD_W) return;
-  y -= band_y;
-  if ((unsigned)y >= (unsigned)band_h) return;
-  band[y * DT_LCD_W + x] = SWAP16(c);
-}
 
 static void fill(int x, int y, int w, int h, dt_color_t c) {
   int x1 = x + w, y1 = y + h;

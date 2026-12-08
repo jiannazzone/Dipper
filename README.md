@@ -32,6 +32,9 @@ interface draws on [DipStick](https://github.com/HamRadioDude/NanoVNA-DipStick)
 by HamRadioDude (Dude Tested) and its
 [2.8" NanoVNA-H port](https://github.com/jiannazzone/NanoVNA-DipStick-H).
 NanoVNA-D's own README is in [doc/README-NanoVNA-D.md](doc/README-NanoVNA-D.md).
+The screens use the Atkinson Hyperlegible typeface by the Braille Institute
+(SIL Open Font License), converted to bitmaps: see
+[gfx/FONTS-LICENSE.md](gfx/FONTS-LICENSE.md).
 
 Licensed under the GNU GPL v3 or later, like NanoVNA-D ([LICENSE](LICENSE)).
 

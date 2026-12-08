@@ -1,8 +1,12 @@
 /*
- * Dude Tested UI drawing layer: a small display list rendered in horizontal
- * strips (bands) into one pixel buffer, then sent to the LCD. Everything in a
- * band is composed before it is sent, so anti-aliased text blends into the
- * real background and nothing flickers.
+ * Drawing layer: a small display list rendered in horizontal strips (bands)
+ * into one pixel buffer, then sent to the LCD. Everything in a band is
+ * composed before it is sent, so anti-aliased text blends into the real
+ * background and nothing flickers.
+ *
+ * From DipStick-H (github.com/jiannazzone/NanoVNA-DipStick-H, dba10e9), by way
+ * of DipStick by HamRadioDude (Dude Tested). Dipper lays screens out at the
+ * LCD's own 240 x 320, so DipStick's 320 x 480 layout scaling is gone.
  *
  * Pure C with no firmware dependencies, so it also runs on a PC to render
  * pixel-exact previews.
@@ -14,23 +18,14 @@
 #include <stdbool.h>
 #include "dt_fonts.h"
 
-#define DT_W 320
-#define DT_H 480
-
-// The LCD. Every screen is laid out at DT_W x DT_H; dt_gfx scales the layout to
-// the 2.8" NanoVNA-H's 240 x 320 as it is drawn, 3/4 across and 2/3 down, and
-// the fonts are cut for that size (dt_fonts.c).
+// The 2.8" NanoVNA-H's LCD in portrait. Screens are laid out in its pixels.
 #define DT_LCD_W 240
 #define DT_LCD_H 320
-// A horizontal length in layout pixels that draws as long as r vertical ones
-// (a circle's radius across): 8/9 r
-#define DT_XR(r) ((r) * (float)(DT_LCD_H * DT_W) / (float)(DT_H * DT_LCD_W))
-// Touch: LCD portrait pixels to layout pixels
-void dt_lcd_to_layout(int *x, int *y);
+#define DT_W DT_LCD_W
+#define DT_H DT_LCD_H
 
-// Math for DipStick's screens. On the H (no FPU, 116 KB of flash) libm's float
-// functions would add about 2 KB; the firmware's own (vna_math.c) are linked
-// already. Elsewhere, and in the simulator, libm.
+// Math. On the H (no FPU) libm's float functions would add about 2 KB; the
+// firmware's own (vna_math.c) are linked already.
 float vna_sqrtf(float x);
 float vna_atan2f(float y, float x);
 float vna_log10f_x_10(float x);
@@ -43,15 +38,20 @@ typedef uint16_t dt_color_t;                 // standard RGB565
 
 enum { DT_LEFT = 0, DT_CENTER = 1, DT_RIGHT = 2 };
 
-// Memory for the display list (prims, points, text). Must be set before the
-// first frame; DT_GFX_MEMORY bytes are enough for any screen.
-#define DT_GFX_MEMORY 7168
+// Display list limits (DipStick-H's peaks over all its screens, with a little room)
+#define DT_MAX_PRIMS   108
+#define DT_MAX_POINTS  420                      // int16 coordinates: 210 points
+#define DT_TEXT_POOL  2048                      // most text is drawn by reference
+#define DT_PRIM_BYTES   20                      // one primitive on the MCU (32-bit pointers)
+// Memory for the display list (prims, points, then text): set before the first
+// frame. It needs at least DT_GFX_MIN_MEMORY bytes plus room for dt_strdup() text.
+#define DT_GFX_MIN_MEMORY (DT_MAX_PRIMS * DT_PRIM_BYTES + DT_MAX_POINTS * 2 + 64)
 void dt_gfx_set_memory(void *mem, uint32_t size);
 
 // Start a new frame (clears the display list)
 void dt_gfx_begin(dt_color_t background);
 
-// Primitives (coordinates in layout pixels, DT_W x DT_H)
+// Primitives (coordinates in LCD pixels, DT_W x DT_H)
 void dt_rect(int x, int y, int w, int h, dt_color_t c);
 void dt_frame(int x, int y, int w, int h, int t, dt_color_t c);
 void dt_hline(int x, int y, int w, int t, dt_color_t c);
@@ -66,17 +66,12 @@ int16_t *dt_points(int n);
 void dt_circle(int cx16, int cy16, int r16, int thick, dt_color_t c);  // outline; center and radius in 1/16 px
 // 1-bit image (n x n modules, rows of `stride` bytes, MSB first, 1 = drawn), each module scale x scale px
 void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt_color_t c);
-int  dt_bits_px(int scale);          // a module's size on the LCD (scale, unless the layout is scaled)
-// The layout x (y) that lands px LCD pixels right of (below) where layout x (y) does:
-// for shapes that must come out an exact LCD size (x + px when nothing is scaled)
-int  dt_lcd_dx(int x, int px);
-int  dt_lcd_dy(int y, int px);
 // Text: y is the top of the font's line box; x is the anchor for the alignment
 // The string is referenced, not copied: it must stay valid until the frame is
 // rendered (a literal, the model's, or one from dt_strdup)
 void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const char *s);
 void dt_text_n(int x, int y, const dt_font_t *f, dt_color_t c, int align, const char *s, int n);   // first n chars
-int  dt_text_width(const dt_font_t *f, const char *s);               // in layout pixels
+int  dt_text_width(const dt_font_t *f, const char *s);               // in pixels
 int  dt_text_width_n(const dt_font_t *f, const char *s, int n);
 // Copy a string into the frame's text pool (for strings built on the stack)
 const char *dt_strdup(const char *s);
