@@ -230,6 +230,8 @@ void update_backup_data(void);
 void set_sweep_points(uint16_t points);
 void select_range(freq_t start, freq_t stop);   // sweep it with its saved calibration (band picker)
 void set_cw(freq_t f, uint16_t points);         // sweep one frequency (Tune)
+void cal_measure_raw(freq_t start, freq_t stop, uint16_t points, int type);  // one pass (#43)
+void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id);
 // Generator chip check (#20): the reference level, dB, at GEN_TEST_POINTS
 // points from GEN_TEST_START to GEN_TEST_STOP for each chip setting
 #define GEN_TEST_POINTS 101

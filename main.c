@@ -1143,6 +1143,33 @@ void select_range(freq_t start, freq_t stop) {
   update_frequencies();
 }
 
+// Calibrating many bands in one pass (#43). Measure the raw reading of the
+// part on PORT 1 over start..stop at points into cal_data[type] (the
+// calibration in RAM is the pass's now: select_range() reloads one after)
+void cal_measure_raw(freq_t start, freq_t stop, uint16_t points, int type) {
+  FREQ_STARTSTOP();
+  frequency0 = start;
+  frequency1 = stop;
+  sweep_points = points;
+  update_frequencies();
+  cal_collect(type);
+}
+
+// From the raw LOAD, OPEN and SHORT at CAL_STORE_POINTS over start..stop in
+// cal_data, work out the error terms (cal_done(), as for any calibration)
+// and save them in slot id, with the band's sweep at points
+void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id) {
+  FREQ_STARTSTOP();
+  frequency0 = cal_frequency0 = start;
+  frequency1 = cal_frequency1 = stop;
+  cal_sweep_points = CAL_STORE_POINTS;
+  sweep_points = CAL_STORE_POINTS;              // the eterm_* sums run over sweep_points
+  cal_status = CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT;
+  cal_done();
+  sweep_points = points;                        // the band's sweep, saved with it
+  caldata_save(id);
+}
+
 // Tune (#28): sweep the one frequency f, points times over (the screen
 // averages them), with the calibration in use interpolated there
 void set_cw(freq_t f, uint16_t points) {
