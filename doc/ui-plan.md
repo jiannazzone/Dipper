@@ -16,7 +16,8 @@ ladder.
 
 1. **The menu is home.** Dipper boots into the menu, the root of every
    screen, with Band highlighted: a band is three pushes away (Band, its
-   group, the band; the one swept last is highlighted at each step). Back
+   group, the band; the band on show is highlighted at each step: the one
+   used last since power-on, or at power-up the one calibrated last). Back
    always goes up a level, towards the menu.
 2. **One answer first.** The biggest thing on the screen is the SWR, with a
    word that says what it means (GOOD, OK, HIGH, VERY HIGH). Details come
@@ -302,7 +303,9 @@ these can come back later as a Menu item if people ask.
    several jobs (one band, a scan, Tune, Settings), so the SWR screen is one
    destination, not a home with everything hanging off it; back from it goes
    up to the menu rather than landing in a sweep. Going back to the band
-   swept last is Band, push, push: the picker highlights it at each step.
+   swept last is Band, push, push: the picker highlights it at each step
+   (at power-up, the band calibrated last: the backup registers are off by
+   default).
    Nothing new to remember through a flat coin cell. (Replaces powering up
    into the band menu, #19, which replaced powering up sweeping the last
    band; an "SWR: last band" row at the top of the menu came and went.)

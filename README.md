@@ -16,7 +16,8 @@ S21, no TDR, no menus nine levels deep.
 ## The idea
 
 - **Power on to a short menu:** Band, All-HF scan, Tune, Settings, Help. The
-  band you used last is highlighted when you pick a band.
+  band on show is highlighted when you pick a band: since power-on, the one
+  you used last; at power-up, the one calibrated last.
 - **One main screen:** the SWR curve across the band, the dip marked, and the
   numbers that matter in large type: SWR, frequency, R + jX, 2:1 bandwidth.
 - **Pick a band with big tiles:** HF, VHF, UHF, then the band.

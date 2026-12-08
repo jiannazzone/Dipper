@@ -583,12 +583,28 @@ int main(int argc, char **argv) {
     shot("119a-tune-hf-bands");                       // 20m highlighted
     ev(UI_EV_PUSH, 0, 0, 0, 0);                       // 20m
     shot("120-tune-finding-the-dip");
+    ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // ignored while finding
+    ev(UI_EV_TAP, 0, 0, 228, 12);                     // ? while finding
+    shot("120a-help-while-finding");
+    sweep_antenna(14.12e6, 44, 20);                   // a sweep on help: not taken for the dip
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back to Tune, still finding
+    if (f_start == f_stop) { printf("  FAIL Tune took a sweep while help was on show\n"); fails++; }
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // back out while finding: the picker
+    shot("120b-back-while-finding");
+    if (f_start != 13895000 || f_stop != 14455000 || sim_sweep_points != 101) {
+      printf("  FAIL backing out while finding left the sweep at %.0f-%.0f, %d points\n", f_start, f_stop, sim_sweep_points); fails++; }
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // 20m again
+
     sweep_antenna(14.12e6, 44, 20);                   // the band: the dip at 14.120
     if (fabs(f_start - 14.12e6) > 6e3 || f_stop != f_start) {          // within one sweep step (5.6 kHz)
       printf("  FAIL Tune did not start at the dip (%.0f)\n", f_start); fails++; }
     sweep_antenna(14.12e6, 44, 20);                   // the first reading there
     shot("121-tune-at-the-dip");
     for (int k = 0; k < 5; k++) { ev(UI_EV_STEP, 1, 1, 0, 0); sweep_antenna(14.12e6, 44, 20); }   // up 50 kHz
+    ev(UI_EV_STEP, 1, 1, 0, 0);                       // a step, before its reading is in
+    shot("121a-tune-reading-dimmed");                 // the last frequency's numbers, dimmed
+    sweep_antenna(14.12e6, 44, 20);
+    ev(UI_EV_STEP, -1, 1, 0, 0); sweep_antenna(14.12e6, 44, 20);   // and back
     shot("122-tune-14160");                           // 14.120 first, then whole 10 kHz
     if (f_start != 14160000) { printf("  FAIL 10 kHz steps from 14.119 went to %.0f, not 14.160\n", f_start); fails++; }
     ev(UI_EV_PUSH, 0, 0, 0, 0);                       // step 100 kHz: no move

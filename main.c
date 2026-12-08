@@ -601,6 +601,8 @@ typedef union {
 } backup_0;
 
 void update_backup_data(void) {
+  // Tune's one frequency is not a range to power up into: keep the band's
+  if (frequency0 == frequency1) return;
   backup_0 bk = {
     .points     = sweep_points,
     .bw         = config._bandwidth,

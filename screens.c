@@ -1266,6 +1266,7 @@ static bool    tune_have;                // a reading at tune_f is in
 static float   tune_gr, tune_gi;         // its S11 (as measured, 50 ohm), averaged
 static float   tune_best = 999.0f;       // the lowest SWR since Tune opened, and where
 static freq_t  tune_best_f;
+static freq_t  tune_reading_f;           // the frequency the reading on show was taken at
 static const band_t *tune_band;
 static bool    tune_finding;             // sweeping the band once, for its dip
 
@@ -1322,6 +1323,7 @@ static void tune_sweep_done(void) {
   for (int i = 0; i < n; i++) { re += measured[0][i][0]; im += measured[0][i][1]; }
   tune_gr = re / n; tune_gi = im / n;
   tune_have = true;
+  tune_reading_f = getFrequency(0);
   float w = 0;
   for (int i = 0; i < n; i++) w += swr_at(i);       // its SWR, at the reference impedance in Settings
   w /= n;
@@ -1363,14 +1365,17 @@ static void tune_build(void) {
   if (!tune_have) {
     dt_text(12, 100, &dt_font_head, C_FG, DT_LEFT, "Measuring" DT_S_ELLIPSIS);
   } else {
+    // The reading, dimmed while it is still the last frequency's (just after a step)
+    bool fresh = tune_reading_f == tune_f;
+    dt_color_t vc = fresh ? C_FG : C_DIM;
     // SWR, at the reference impedance in Settings
     float w = 0;
     for (int i = 0; i < sweep_points; i++) w += swr_at(i);
     w /= sweep_points;
-    if (w > 10.0f) dt_text(8, 80, &dt_font_huge, C_FG, DT_LEFT, ">10");
-    else { plot_printf(s, sizeof s, "%.2f", w); dt_text(8, 80, &dt_font_huge, C_FG, DT_LEFT, dt_strdup(s)); }
+    if (w > 10.0f) dt_text(8, 80, &dt_font_huge, vc, DT_LEFT, ">10");
+    else { plot_printf(s, sizeof s, "%.2f", w); dt_text(8, 80, &dt_font_huge, vc, DT_LEFT, dt_strdup(s)); }
     const char *word = w <= 1.5f ? "GOOD" : w <= 2.0f ? "OK" : w <= 3.0f ? "HIGH" : "VERY HIGH";
-    dt_color_t qc = w <= 1.5f ? C_GOOD : w <= 2.0f ? C_OK : C_HIGH;
+    dt_color_t qc = !fresh ? C_DIM : w <= 1.5f ? C_GOOD : w <= 2.0f ? C_OK : C_HIGH;
     dt_text(DT_W - 12, 98, &dt_font_head, qc, DT_RIGHT, word);
 
     // Meter: now, and the best since Tune opened
@@ -1380,7 +1385,8 @@ static void tune_build(void) {
     dt_text(20, 127, &dt_font_small, C_DIM, DT_CENTER, "1");
     dt_text(220, 127, &dt_font_small, C_DIM, DT_CENTER, "3+");
     fmt_mhz_khz(a, sizeof a, tune_best_f);
-    plot_printf(s, sizeof s, "best %.2f at %s", tune_best > 10.0f ? 10.0f : tune_best, a);
+    if (tune_best > 10.0f) plot_printf(s, sizeof s, "best >10 at %s", a);
+    else plot_printf(s, sizeof s, "best %.2f at %s", tune_best, a);
     dt_text(DT_W / 2, 163, &dt_font_small, C_DIM, DT_CENTER, dt_strdup(s));
 
     // Details: R + jX, |Z|, series L or C, return loss
@@ -1392,19 +1398,19 @@ static void tune_build(void) {
     for (int r = 0; r < 4; r++) dt_text(12, 186 + r * 20, &dt_font_body, C_DIM, DT_LEFT, label[r] ? label[r] : lc);
     if (R > 9999.0f || R < -9999.0f || X > 9999.0f || X < -9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM);
     else plot_printf(s, sizeof s, "%.1f %s j%.1f " DT_S_OHM, R, X < 0 ? DT_S_MINUS : "+", X < 0 ? -X : X);
-    dt_text(DT_W - 12, 186, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 12, 186, &dt_font_body, vc, DT_RIGHT, dt_strdup(s));
     float z = vna_sqrtf(R * R + X * X);
     if (z > 9999.0f) plot_printf(s, sizeof s, "over 9999 " DT_S_OHM); else plot_printf(s, sizeof s, "%.1f " DT_S_OHM, z);
-    dt_text(DT_W - 12, 206, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 12, 206, &dt_font_body, vc, DT_RIGHT, dt_strdup(s));
     float wr = 2.0f * 3.14159265f * (float)tune_f;
     if (X > 0.5f) plot_printf(s, sizeof s, "%.3f " DT_S_MICRO "H", X / wr * 1e6f);
     else if (X < -0.5f) plot_printf(s, sizeof s, "%.1f pF", 1e12f / (wr * -X));
     else plot_printf(s, sizeof s, "none (X under 0.5 " DT_S_OHM ")");
-    dt_text(DT_W - 12, 226, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 12, 226, &dt_font_body, vc, DT_RIGHT, dt_strdup(s));
     float g2 = 0;
     { float r2, i2; for (int i = 0; i < sweep_points; i++) { gamma_at(i, &r2, &i2); g2 += r2 * r2 + i2 * i2; } g2 /= sweep_points; }
     if (g2 < 1e-6f) plot_printf(s, sizeof s, "over 60 dB"); else plot_printf(s, sizeof s, "%.1f dB", -vna_log10f_x_10(g2));
-    dt_text(DT_W - 12, 246, &dt_font_body, C_FG, DT_RIGHT, dt_strdup(s));
+    dt_text(DT_W - 12, 246, &dt_font_body, vc, DT_RIGHT, dt_strdup(s));
   }
 
   // Keys: - STEP +
