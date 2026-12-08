@@ -1302,8 +1302,12 @@ static void tune_close(void) {                      // the band's own sweep back
   go(SCR_BANDS, -1);                                // the band highlighted
 }
 
+// Move by steps of the step, landing on its multiples: from 14.119 with
+// 100 kHz, up is 14.200 and down 14.100 (changing the step doesn't move it)
 static void tune_move(int dir, int steps) {
-  int64_t f = (int64_t)tune_f + (int64_t)dir * steps * tune_steps[tune_step];
+  int64_t st = tune_steps[tune_step], f;
+  if (dir > 0) f = ((int64_t)tune_f / st + steps) * st;
+  else         f = (((int64_t)tune_f + st - 1) / st - steps) * st;
   if (f < tune_lo) f = tune_lo;
   if (f > tune_hi) f = tune_hi;
   if ((freq_t)f == tune_f) return;

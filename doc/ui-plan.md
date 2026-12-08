@@ -152,7 +152,8 @@ the one frequency 11 times over, averaged.
   word; a meter from 1 to 3+ with a tick at the best SWR since Tune opened
   ("best 1.14 at 14.125 MHz"); R + jX, |Z|, series L or C (what the reactance
   looks like), return loss.
-- **Jog:** the frequency, by the step (up is lower, as on the chart). Push:
+- **Jog:** the frequency, by the step, landing on its multiples (from 14.119 at
+  100 kHz: up 14.200, down 14.100); up is lower, as on the chart. Push:
   the step, 1, 10, 100 kHz. Hold or ‹: back to the picker (the band's sweep
   back), to tune another band or back out to the menu. Touch: − / STEP / +.
 

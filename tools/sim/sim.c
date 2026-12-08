@@ -580,9 +580,12 @@ int main(int argc, char **argv) {
     sweep_antenna(14.12e6, 44, 20);                   // the first reading there
     shot("121-tune-at-the-dip");
     for (int k = 0; k < 5; k++) { ev(UI_EV_STEP, 1, 1, 0, 0); sweep_antenna(14.12e6, 44, 20); }   // up 50 kHz
-    shot("122-tune-14169");
-    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // step 100 kHz
-    ev(UI_EV_TAP, 0, 0, 200, 300); sweep_antenna(14.12e6, 44, 20);   // + 100 kHz: worse, the tick stays at the dip
+    shot("122-tune-14160");                           // 14.120 first, then whole 10 kHz
+    if (f_start != 14160000) { printf("  FAIL 10 kHz steps from 14.119 went to %.0f, not 14.160\n", f_start); fails++; }
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // step 100 kHz: no move
+    if (f_start != 14160000) { printf("  FAIL changing the step moved the frequency\n"); fails++; }
+    ev(UI_EV_TAP, 0, 0, 200, 300); sweep_antenna(14.12e6, 44, 20);   // +: 14.200, a whole 100 kHz; worse, the tick stays at the dip
+    if (f_start != 14200000) { printf("  FAIL + with 100 kHz from 14.160 went to %.0f, not 14.200\n", f_start); fails++; }
     shot("123-tune-best-tick");
     for (int k = 0; k < 9; k++) ev(UI_EV_TAP, 0, 0, 200, 300);       // up to the edge of the sweep
     sweep_antenna(14.12e6, 44, 20);
