@@ -230,6 +230,8 @@ void update_backup_data(void);
 void set_sweep_points(uint16_t points);
 void select_range(freq_t start, freq_t stop);   // sweep it with its saved calibration (band picker)
 void set_cw(freq_t f, uint16_t points);         // sweep one frequency (Tune)
+void cal_measure_raw(freq_t start, freq_t stop, uint16_t points, int type);  // one pass (#43)
+void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id);
 // Generator chip check (#20): the reference level, dB, at GEN_TEST_POINTS
 // points from GEN_TEST_START to GEN_TEST_STOP for each chip setting
 #define GEN_TEST_POINTS 101
@@ -729,6 +731,13 @@ int caldata_last_saved(void);                 // the slot saved last, -1 none
 int caldata_find(freq_t start, freq_t stop, bool exact);  // the slot calibrated over start..stop
                                               // (exact) or covering it, narrowest first; -1 none
 int caldata_slot_for(freq_t start, freq_t stop);  // where to save a calibration over start..stop
+// Calibrating many bands in one pass (#43): raw readings staged in a slot
+// (never counted as a calibration) until all three are in
+int caldata_stage(uint32_t id, freq_t start, freq_t stop, int type, const float (*raw)[2]);
+int caldata_staged(uint32_t id, freq_t start, freq_t stop, int type, float (*raw)[2]);
+void caldata_erase(uint32_t id);
+int caldata_slot_free(uint32_t taken);
+int caldata_slot_oldest(uint32_t taken);
 
 int config_save(void);
 int config_recall(void);

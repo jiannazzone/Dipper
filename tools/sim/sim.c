@@ -54,27 +54,59 @@ bool ui_touch_cal_exec(void) {
   return !touch_skip;
 }
 
-// Calibrations saved in the simulated flash: 20 m, 2 m, 70 cm, GMRS / FRS
-// (each over its band's sweep) and "All HF", 1.5 to 30 MHz
-static struct { freq_t a, z; } sim_cals[8];
-static int n_sim_cals;
-static void sim_cal_band(const char *name);
-int caldata_find(freq_t start, freq_t stop, bool exact) {      // as cal_store.c
+// The simulated flash's calibration slots (as cal_store.c): a range, its
+// save counter, or a band's raw readings staged for a pass (#43)
+#define SIM_SLOTS 27
+static struct { freq_t a, z; uint32_t seq; bool staged; float raw[3][51][2]; } sim_slot[SIM_SLOTS];
+static uint32_t sim_seq;
+static bool sim_valid(int i) { return sim_slot[i].z != 0 && !sim_slot[i].staged; }
+int caldata_find(freq_t start, freq_t stop, bool exact) {
   int best = -1;
-  for (int i = 0; i < n_sim_cals; i++) {
-    freq_t a = sim_cals[i].a, z = sim_cals[i].z;
+  for (int i = 0; i < SIM_SLOTS; i++) {
+    if (!sim_valid(i)) continue;
+    freq_t a = sim_slot[i].a, z = sim_slot[i].z;
     if (exact ? (a != start || z != stop) : (a > start || z < stop)) continue;
-    if (best < 0 || z - a < sim_cals[best].z - sim_cals[best].a) best = i;
+    if (best < 0 || z - a < sim_slot[best].z - sim_slot[best].a) best = i;
   }
   return best;
 }
 void select_range(freq_t start, freq_t stop) {                  // as main.c
   int c = caldata_find(start, stop, true);
   if (c < 0) c = caldata_find(start, stop, false);
-  if (c >= 0) { sim_cal_status = CALSTAT_APPLY; sim_cal_f0 = sim_cals[c].a; sim_cal_f1 = sim_cals[c].z; }
+  if (c >= 0) { sim_cal_status = CALSTAT_APPLY; sim_cal_f0 = sim_slot[c].a; sim_cal_f1 = sim_slot[c].z; }
   else sim_cal_status = 0;
-  f_start = start; f_stop = stop;
+  f_start = start; f_stop = stop; sim_sweep_points = SWEEP_POINTS_MAX;
 }
+int caldata_slot_free(uint32_t taken) {
+  for (int i = 0; i < SIM_SLOTS; i++) if (!(taken & (1u << i)) && !sim_valid(i)) return i;
+  return -1;
+}
+int caldata_slot_oldest(uint32_t taken) {
+  int best = -1;
+  for (int i = 0; i < SIM_SLOTS; i++)
+    if (sim_valid(i) && !(taken & (1u << i)) && (best < 0 || sim_slot[i].seq < sim_slot[best].seq)) best = i;
+  return best;
+}
+static void sim_put(freq_t a, freq_t z) {          // a calibration saved over a..z
+  int i = caldata_slot_free(0);
+  sim_slot[i].a = a; sim_slot[i].z = z; sim_slot[i].seq = ++sim_seq; sim_slot[i].staged = false;
+}
+static int sim_cal_count(void) { int n = 0; for (int i = 0; i < SIM_SLOTS; i++) n += sim_valid(i); return n; }
+int caldata_stage(uint32_t id, freq_t start, freq_t stop, int type, const float (*raw)[2]) {
+  if (!(sim_slot[id].staged && sim_slot[id].a == start && sim_slot[id].z == stop)) {
+    memset(&sim_slot[id], 0, sizeof sim_slot[id]);
+    sim_slot[id].staged = true; sim_slot[id].a = start; sim_slot[id].z = stop;
+  }
+  memcpy(sim_slot[id].raw[type], raw, sizeof sim_slot[id].raw[type]);
+  return 0;
+}
+int caldata_staged(uint32_t id, freq_t start, freq_t stop, int type, float (*raw)[2]) {
+  if (!(sim_slot[id].staged && sim_slot[id].a == start && sim_slot[id].z == stop)) return -1;
+  memcpy(raw, sim_slot[id].raw[type], sizeof sim_slot[id].raw[type]);
+  return 0;
+}
+void caldata_erase(uint32_t id) { memset(&sim_slot[id], 0, sizeof sim_slot[id]); }
+static void sim_cal_band(const char *name);
 
 static const band_t *band_named(const char *name) {
   for (int i = 0; i < band_count; i++)
@@ -83,7 +115,7 @@ static const band_t *band_named(const char *name) {
 }
 static void sim_cal_band(const char *name) {
   uint32_t a, z; band_sweep(band_named(name), &a, &z);
-  sim_cals[n_sim_cals].a = a; sim_cals[n_sim_cals++].z = z;
+  sim_put(a, z);
 }
 void set_cw(freq_t f, uint16_t points) { f_start = f_stop = f; sim_sweep_points = points; }
 
@@ -127,12 +159,23 @@ void generator_test(int8_t db[3][GEN_TEST_POINTS]) {
 }
 int caldata_slot_for(freq_t start, freq_t stop) {
   int c = caldata_find(start, stop, true);
-  return c >= 0 ? c : n_sim_cals;
+  if (c < 0) c = caldata_slot_free(0);
+  return c >= 0 ? c : caldata_slot_oldest(0);
 }
 int caldata_save(uint32_t id) {
-  sim_cals[id].a = sim_cal_f0; sim_cals[id].z = sim_cal_f1;
-  if ((int)id == n_sim_cals) n_sim_cals++;
+  sim_slot[id].a = sim_cal_f0; sim_slot[id].z = sim_cal_f1; sim_slot[id].seq = ++sim_seq; sim_slot[id].staged = false;
   return 0;
+}
+// One pass (#43), as main.c: measure raw over a..z; then save a band's terms
+static int sim_raw_sweeps;
+void cal_measure_raw(freq_t start, freq_t stop, uint16_t points, int type) {
+  f_start = start; f_stop = stop; sim_sweep_points = points;
+  cal_collect(type);
+  sim_raw_sweeps++;
+}
+void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id) {
+  sim_cal_f0 = start; sim_cal_f1 = stop; sim_cal_status = CALSTAT_APPLY; sim_sweep_points = points;
+  caldata_save(id);
 }
 
 // S11 of a series RLC antenna: resonance f0, radiation resistance r, Q
@@ -252,9 +295,9 @@ static void ev(uint8_t type, int dir, int steps, int x, int y) {
   screen_input(&e);
 }
 
-// The menu's rows (Band, All-HF scan, Tune, Settings, Help), 52 px each
-enum { M_BAND, M_SCAN, M_TUNE, M_SETTINGS, M_HELP };
-static void menu_tap(int row) { ev(UI_EV_TAP, 0, 0, 120, 32 + 52 * row + 26); }
+// The menu's rows (Band, All-HF scan, Tune, Calibrate, Settings, Help), 48 px each
+enum { M_BAND, M_SCAN, M_TUNE, M_CAL, M_SETTINGS, M_HELP };
+static void menu_tap(int row) { ev(UI_EV_TAP, 0, 0, 120, 32 + 48 * row + 24); }
 // From the menu to the SWR screen on the band on show: Band, its group, it
 static void band_again(void) {
   menu_tap(M_BAND); ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
@@ -265,7 +308,7 @@ int main(int argc, char **argv) {
   mkdir("build", 0755); mkdir(out_dir, 0755);
 
   sim_cal_band("20m"); sim_cal_band("2m"); sim_cal_band("70cm"); sim_cal_band("GMRS/FRS");
-  sim_cals[n_sim_cals].a = ALL_HF_START; sim_cals[n_sim_cals++].z = ALL_HF_STOP;
+  sim_put(ALL_HF_START, ALL_HF_STOP);
 
   set_band("20m");
   shot("00-boot-menu");                                // power up: the menu, Band highlighted
@@ -420,31 +463,47 @@ int main(int argc, char **argv) {
   sweep_efhw();
   shot("66-main-15m-from-scan");
 
-  // Without the All HF calibration: the scan asks first
-  for (int i = 0; i < n_sim_cals; i++)
-    if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
+  // Without the All HF calibration: the scan asks first, and CALIBRATE does
+  // every HF band in one pass (#43)
+  for (int i = 0; i < SIM_SLOTS; i++)
+    if (sim_slot[i].a == ALL_HF_START) caldata_erase(i);
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("67-scan-prompt");                             // which bands, CALIBRATE highlighted
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // CALIBRATE: All HF
-  shot("68-cal-all-hf");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // CALIBRATE: the HF pass
+  shot("68-pass-hf-open");
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // cancel: back to the prompt, on 15m
-  shot("68a-cal-all-hf-cancelled");
+  shot("68a-pass-cancelled");
   ev(UI_EV_STEP, -1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);    // SCAN ANYWAY
   for (int k = 0; k < 10; k++) sweep_efhw();
   shot("68b-scan-no-cal");                            // "no cal" in words
-  ev(UI_EV_TAP, 0, 0, 60, 300);                       // CAL ALL HF
-  sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
-  sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
-  sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
-  shot("69-cal-all-hf-done");
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // DONE: the scan runs, with All HF
-  shot("69b-scan-after-all-hf");
+  ev(UI_EV_TAP, 0, 0, 60, 300);                       // CAL HF BANDS
+  sim_part = CAL_OPEN; draw_now_name = "69-pass-measuring";
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // OPEN on all ten
+  draw_now_name = NULL;
+  if (sim_raw_sweeps != 10) { printf("  FAIL the OPEN took %d sweeps, not 10\n", sim_raw_sweeps); fails++; }
+  shot("69a-pass-short");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // still the OPEN on: wrong at the first band
+  shot("69b-pass-wrong-part");
+  sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);   // TRY AGAIN with the SHORT
+  sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);   // LOAD on all ten: worked out and saved
+  shot("69c-pass-done");
+  {
+    int own = 0;
+    for (int i = 0; i < band_count; i++) {
+      if (band_table[i].group != BAND_HF) continue;
+      uint32_t a, z; band_sweep(&band_table[i], &a, &z);
+      own += caldata_find(a, z, true) >= 0;
+    }
+    if (own != 10) { printf("  FAIL %d of 10 HF bands calibrated after the pass\n", own); fails++; }
+  }
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // DONE: the scan runs
+  shot("69d-scan-after-pass");
   for (int k = 0; k < 10; k++) sweep_efhw();
-  shot("69c-scan-all-hf");                            // every band calibrated
+  shot("69e-scan-all-calibrated");                    // no "no cal"
   ev(UI_EV_HOLD, 0, 0, 0, 0);                         // the menu
-  band_again();                                       // 15m, now on All HF: CAL ~
+  band_again();                                       // 15m, its own calibration now: CAL OK
   sweep_efhw();
-  shot("70-main-15m-all-hf");
+  shot("70-main-15m-own-cal");
 
   // Settings: every row, the themes on the main screen, 75 ohm, About
   set_band("20m"); sweep_antenna(14.12e6, 44, 20);
@@ -502,8 +561,12 @@ int main(int argc, char **argv) {
   shot("95-generator-chip");                          // CHECK FOR ME highlighted
   ev(UI_EV_PUSH, 0, 0, 0, 0);                         // the check
   shot("96-generator-check-si5351");                  // runs cleanly with Si5351
-  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // USE Si5351: saved, the menu
-  shot("97-first-boot-done-menu");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // USE Si5351: saved
+  shot("97-first-boot-calibrate-offer");              // CALIBRATE ALL highlighted
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // every band in one pass
+  shot("97b-first-boot-pass-every-band");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);                         // back: the menu
+  shot("97c-first-boot-later-menu");
   // The check on an MS5351 board: the Si5351 and MS5351 plans both run, the
   // SWC5351's doesn't: the MS5351, the most demanding that runs
   sim_chip = 1;
@@ -634,6 +697,32 @@ int main(int argc, char **argv) {
       printf("  FAIL Tune did not put the sweep back\n"); fails++; }
     ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);          // groups, the menu
     shot("127-menu-after-tune");                      // Tune highlighted
+  }
+
+  // Calibrate (#43): the hub, one band, and every band in one pass
+  {
+    screen_init(false);
+    menu_tap(M_CAL);
+    shot("130-cal-hub");                              // counts per group
+    ev(UI_EV_TAP, 0, 0, 120, 32 + 44 * 5 + 22);       // One band...
+    shot("131-cal-pick-a-band");
+    ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // its group, the band highlighted
+    shot("132-cal-one-band");                         // the wizard
+    ev(UI_EV_HOLD, 0, 0, 0, 0);
+    shot("133-cal-back-to-picker");
+    ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0);   // groups, the hub
+    ev(UI_EV_STEP, -1, 5, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);  // up to Every band
+    shot("134-pass-every-band");                      // too few free slots: says so
+    sim_raw_sweeps = 0;
+    sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+    sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
+    sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+    shot("135-pass-every-band-done");
+    if (sim_raw_sweeps != 3 * 23) { printf("  FAIL every band took %d sweeps, not 69\n", sim_raw_sweeps); fails++; }
+    if (sim_cal_count() < 23) { printf("  FAIL %d calibrations after every band, not 23 or more\n", sim_cal_count()); fails++; }
+    ev(UI_EV_PUSH, 0, 0, 0, 0);                       // DONE: the hub
+    shot("136-hub-all-calibrated");
+    ev(UI_EV_HOLD, 0, 0, 0, 0);
   }
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);

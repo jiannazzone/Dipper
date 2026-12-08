@@ -72,18 +72,18 @@ first boot ──> touch calibration ──> generator chip ──┐
                                                        v
 power on ──────────────────────────────────────────> MENU (the root)
                                                        │
-   ┌──────────────┬──────────────┼──────────────┬───────────────┐
-   v              v              v              v               v
- Band          All-HF scan      Tune          Settings         Help
-groups, tiles  (no calibration? (picks a band  theme, chip,    a page
-/ custom range  ask first:       first)        jog, touch      per screen
-   │            SCAN ANYWAY /
-   │            CALIBRATE)
-   │            rows: a band ─┐
-   v            CAL ALL HF    │
- MAIN SWR SCREEN <────────────┘
+   ┌────────────┬────────────┬───────────┬────────────┼───────────┐
+   v            v            v           v            v           v
+ Band        All-HF scan    Tune       Calibrate     Settings    Help
+groups,      (no cal? ask:  (picks a   every band,   theme,      a page
+tiles        SCAN ANYWAY /  band       a group in    chip, jog,  per screen
+   │         CALIBRATE =    first)     one pass, or  touch
+   │         the HF pass)              One band ->
+   │         rows: a band ─┐           picker, wizard
+   v         CAL HF BANDS  │
+ MAIN SWR SCREEN <─────────┘
            BAND (picker, back returns here)
-           CAL  (OPEN SHORT LOAD, saved)
+           CAL  (this band: OPEN SHORT LOAD, saved)
            ‹ MENU, or hold: back to the menu
 ```
 
@@ -141,6 +141,31 @@ States to design for:
   SHORT. Check the part on PORT 1." with TRY AGAIN and USE IT ANYWAY.
 - **Done:** "20m calibrated", the sweep range and points, "Saved". Each band
   has its own slot in flash; no SD card needed ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
+- CAL on the main screen calibrates the band on show, nothing else.
+
+### Calibrate ([#43](https://github.com/jiannazzone/Dipper/issues/43))
+
+From the menu: Every band, HF bands, VHF bands, UHF bands, Other (each with
+how many of its bands have their own calibration, "7 of 10"), and One band...
+(the band picker, then the wizard for that band; back returns to the picker).
+
+- **A pass** (every band, or a group): OPEN on PORT 1, MEASURE, and Dipper
+  sweeps each band in turn ("Measuring 40m, 4 of 10..."); then SHORT; then
+  LOAD. Each band's three readings are worked out into its own calibration,
+  as the wizard's are. Three swaps for all 23 sweep ranges (33 cm and LoRa 915
+  share one).
+- **Wrong part:** each band is checked as in the wizard (the SHORT and LOAD
+  against that band's own OPEN). A wrong one stops the part at that band:
+  "40m reads like an OPEN." TRY AGAIN carries on from that band; USE IT
+  ANYWAY keeps it and goes on.
+- **Storage:** each band's raw readings wait in a flash slot of their own,
+  marked so they never count as a calibration, until its LOAD is in; then its
+  error terms replace them and its old calibration goes. A power cut or back
+  part-way leaves the old calibrations, except where there were too few free
+  slots: then a band waits in its own slot, and the pass says before it
+  starts ("Stopping part-way loses 10 bands' old ones."). Rounding the raw
+  readings to half floats as well costs at most 0.0005 in SWR for an SWR 1.5
+  load (host test).
 
 ### Tune ([#28](https://github.com/jiannazzone/Dipper/issues/28))
 
@@ -164,17 +189,16 @@ the one frequency 11 times over, averaged.
 ### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
 
 Sweeps each HF band in turn, one row per band: name, a bar, best SWR and its
-frequency, coloured and worded by quality. Each band uses its own calibration,
-else All HF's (Decisions 2).
+frequency, coloured and worded by quality. Each band uses its own calibration
+(a wide one covering it, if one is saved, as a fallback).
 
-- **Before the scan,** if some HF band has neither, it says so ("17m, 12m have
-  no calibration", or "9 of 10 HF bands ..." when there are many) and offers
-  [SCAN ANYWAY] [CALIBRATE]. CALIBRATE runs the wizard over All HF (1.5 to 31
-  MHz) and then scans; back from the wizard returns to the question. With All
-  HF calibrated, or every band its own, there is no question.
+- **Before the scan,** if some HF band has none, it says so ("17m, 12m have no
+  calibration", or "9 of 10 HF bands ..." when there are many) and offers
+  [SCAN ANYWAY] [CALIBRATE]. CALIBRATE runs the HF-bands pass (Calibrate,
+  above) and then scans; back from it returns to the question.
 - **Rows** of bands scanned without a calibration say **no cal** in words, in
   place of the bar.
-- **After the scan:** [CAL ALL HF] (the wizard, then a new scan) and [SCAN
+- **After the scan:** [CAL HF BANDS] (the pass, then a new scan) and [SCAN
   AGAIN]. Tap a row, or jog and push, to open that band. While it runs: [STOP].
 - Back goes to the menu; the band swept before comes back.
 
@@ -182,9 +206,7 @@ else All HF's (Decisions 2).
 
 The root: Dipper powers up here, and back from the main screen, All-HF scan
 and Settings comes here. Rows, in this order: Band, All-HF scan, Tune,
-Settings, Help, with Band highlighted at power-up. The All HF calibration
-starts from All-HF scan, where it is used. A band's own calibration
-starts from CAL on the main screen, so the menu has no plain Calibrate.
+Calibrate, Settings, Help, with Band highlighted at power-up.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
 
@@ -208,8 +230,10 @@ jog to skip), touch calibration (two corner targets, drawn in portrait like
 every other screen), then a check target; a tap more than 20 px off offers to
 line it up again. A jog push skips at any point and keeps the screen's
 default. Then the generator chip: Si5351, MS5351, SWC5351, or **CHECK FOR
-ME** (highlighted), which finds it (Decisions 7). Then the menu. The config is
-saved after the touch check and after the chip. Settings → Generator chip opens
+ME** (highlighted), which finds it (Decisions 7). Then an offer to calibrate,
+since nothing is yet: "Readings need a calibration to be right", [LATER]
+[**CALIBRATE ALL**], the every-band pass (Calibrate); either way, then the
+menu. The config is saved after the touch check and after the chip. Settings → Generator chip opens
 the same page.
 
 ## Visual system
@@ -265,10 +289,11 @@ these can come back later as a Menu item if people ask.
    anyway. Services keep their usual allocation (Marine, Airband, CB, LoRa
    433 / 868 / 915). MURS and GMRS / FRS are US-only and stay in Other; PMR446
    could join them for Europe.
-2. **Both kinds of HF calibration.** Each band can have its own calibration
-   (for tuning), and there is one "All HF" calibration (1.5 to 31 MHz, so it
-   covers 10 m's sweep to 30.2 MHz), started from All-HF scan. Any HF band
-   without its own uses it, shown as CAL ~, and so does the scan.
+2. **Every band its own calibration** (#43): Calibrate does every band, or a
+   group, in one pass. The wide "All HF" calibration (1.5 to 31 MHz) is gone
+   from the screens: calibrating the HF bands in one pass takes the same three
+   swaps and is exact for each. A wide calibration already saved still serves
+   as a fallback (CAL ~) for a range inside it without its own.
    Every calibration lives in flash, no card needed: a slot keeps the error
    terms at 51 points as half floats (660 B), 27 slots in 18 KB (#10). For an
    SWR 1.5 load that reads within 0.0003 of the full 101-point calibration.

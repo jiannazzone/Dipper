@@ -110,6 +110,19 @@ static float cal_resample(float (*d)[2], int points, int k, int part) {
 //------------------------------------------------------------------------------
 // Slot API
 //------------------------------------------------------------------------------
+// Changing slot id: its page is copied to spi_buffer, the record changed
+// there (the pointer returned), then the page written back by cal_page_end()
+static cal_rec_t *cal_page_begin(uint32_t id) {
+  lcd_bulk_finish();
+  uint8_t *page = (uint8_t *)spi_buffer;
+  memcpy(page, (const uint8_t *)cal_rec(id - id % CAL_RECS_PER_PAGE), FLASH_PAGESIZE);
+  return (cal_rec_t *)(page + (id % CAL_RECS_PER_PAGE) * sizeof(cal_rec_t));
+}
+static void cal_page_end(uint32_t id) {
+  flash_program_half_word_buffer((uint16_t *)(uintptr_t)cal_rec(id - id % CAL_RECS_PER_PAGE),
+                                 (uint16_t *)spi_buffer, FLASH_PAGESIZE);
+}
+
 int caldata_save(uint32_t id) {
   if (id >= SAVEAREA_MAX)
     return -1;
@@ -118,12 +131,7 @@ int caldata_save(uint32_t id) {
     const cal_rec_t *r = cal_valid(i);
     if (r && r->seq >= seq) seq = r->seq + 1;
   }
-  // The slot's page, changed in spi_buffer, then written back
-  lcd_bulk_finish();
-  uint8_t *page = (uint8_t *)spi_buffer;
-  const uint8_t *page_addr = (const uint8_t *)cal_rec(id - id % CAL_RECS_PER_PAGE);
-  memcpy(page, page_addr, FLASH_PAGESIZE);
-  cal_rec_t *r = (cal_rec_t *)(page + (id % CAL_RECS_PER_PAGE) * sizeof(cal_rec_t));
+  cal_rec_t *r = cal_page_begin(id);
 
   current_props.magic = PROPERTIES_MAGIC;
   memcpy(r->hdr, &current_props, CAL_HDR_SIZE);
@@ -137,7 +145,7 @@ int caldata_save(uint32_t id) {
       for (int p = 0; p < 2; p++)
         r->cal[t][k][p] = float_to_half(cal_resample(current_props._cal_data[t], points, k, p));
   r->checksum = checksum(r, sizeof *r - sizeof r->checksum);
-  flash_program_half_word_buffer((uint16_t *)page_addr, (uint16_t *)page, FLASH_PAGESIZE);
+  cal_page_end(id);
 
   lastsaveid = id;
   return 0;
@@ -207,4 +215,81 @@ int caldata_slot_for(freq_t start, freq_t stop) {
     if (oldest < 0 || r->seq < oldest_seq) { oldest = i; oldest_seq = r->seq; }
   }
   return empty >= 0 ? empty : oldest;
+}
+
+//------------------------------------------------------------------------------
+// Staging, for calibrating many bands in one pass (#43): a band's raw OPEN,
+// SHORT and LOAD readings (at CAL_STORE_POINTS points, as half floats) wait
+// in a slot marked CAL_STAGE_MAGIC, which never counts as a calibration,
+// until all three are in and the band's error terms replace them.
+//------------------------------------------------------------------------------
+#define CAL_STAGE_MAGIC 0x44495053      // "DIPS"
+
+static bool cal_staged(const cal_rec_t *r, freq_t start, freq_t stop) {
+  const properties_t *h = (const properties_t *)r->hdr;
+  return h->magic == CAL_STAGE_MAGIC && checksum(r, sizeof *r - sizeof r->checksum) == r->checksum &&
+         h->_cal_frequency0 == start && h->_cal_frequency1 == stop;
+}
+
+// Keep raw reading type (CAL_LOAD ...) of start..stop in slot id; the other
+// two already staged there for the same range stay
+int caldata_stage(uint32_t id, freq_t start, freq_t stop, int type, const float (*raw)[2]) {
+  if (id >= SAVEAREA_MAX || type < 0 || type >= CAL_TYPE_COUNT)
+    return -1;
+  bool same = cal_staged(cal_rec(id), start, stop);
+  cal_rec_t *r = cal_page_begin(id);
+  if (!same) {
+    memset(r, 0, sizeof *r);
+    properties_t *h = (properties_t *)r->hdr;
+    h->magic = CAL_STAGE_MAGIC;
+    h->_frequency0 = h->_cal_frequency0 = start;
+    h->_frequency1 = h->_cal_frequency1 = stop;
+    h->_cal_sweep_points = CAL_STORE_POINTS;
+  }
+  for (int k = 0; k < CAL_STORE_POINTS; k++)
+    for (int p = 0; p < 2; p++)
+      r->cal[type][k][p] = float_to_half(raw[k][p]);
+  r->checksum = checksum(r, sizeof *r - sizeof r->checksum);
+  cal_page_end(id);
+  return 0;
+}
+
+// Raw reading type of start..stop staged in slot id, into raw; -1 none
+int caldata_staged(uint32_t id, freq_t start, freq_t stop, int type, float (*raw)[2]) {
+  if (id >= SAVEAREA_MAX || type < 0 || type >= CAL_TYPE_COUNT || !cal_staged(cal_rec(id), start, stop))
+    return -1;
+  const cal_rec_t *r = cal_rec(id);
+  for (int k = 0; k < CAL_STORE_POINTS; k++)
+    for (int p = 0; p < 2; p++)
+      raw[k][p] = half_to_float(r->cal[type][k][p]);
+  return 0;
+}
+
+// Empty slot id: no calibration, nothing staged
+void caldata_erase(uint32_t id) {
+  if (id >= SAVEAREA_MAX)
+    return;
+  cal_rec_t *r = cal_page_begin(id);
+  memset(r, 0, sizeof *r);
+  cal_page_end(id);
+}
+
+// A slot with no calibration in it (empty, or only staged), not in taken
+// (a bit per slot); -1 none
+int caldata_slot_free(uint32_t taken) {
+  for (uint32_t i = 0; i < SAVEAREA_MAX; i++)
+    if (!(taken & (1u << i)) && !cal_valid(i)) return i;
+  return -1;
+}
+
+// The calibration saved longest ago, not in taken; -1 none
+int caldata_slot_oldest(uint32_t taken) {
+  int best = -1;
+  uint32_t seq = 0;
+  for (uint32_t i = 0; i < SAVEAREA_MAX; i++) {
+    const cal_rec_t *r = cal_valid(i);
+    if (!r || (taken & (1u << i))) continue;
+    if (best < 0 || r->seq < seq) { best = i; seq = r->seq; }
+  }
+  return best;
 }
