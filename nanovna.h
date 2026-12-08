@@ -455,8 +455,9 @@ enum {
   VNA_MODE_SEPARATOR,    // Comma or dot digit separator (0: dot, 1: comma)
 #endif
 #ifdef __USB_UID__
-  VNA_MODE_USB_UID       // Use unique serial string for USB
+  VNA_MODE_USB_UID,      // Use unique serial string for USB
 #endif
+  VNA_MODE_JOG_REVERSE   // Jog direction reversed (Settings > Jog direction)
 };
 
 // Update config._vna_mode flags function
@@ -756,7 +757,17 @@ uint16_t ui_button_wait_release(void);
 #define EVT_TOUCH_PRESSED           2
 #define EVT_TOUCH_RELEASED          3
 int  ui_touch_check(void);
-void ui_touch_position(int *x, int *y);
+void ui_touch_position(int *x, int *y);    // landscape LCD pixels (touch calibration)
+void ui_touch_portrait(int *x, int *y);    // portrait LCD pixels, ports on top (dt_gfx screens)
+
+// Input events for the screens, in portrait terms (ui.c turns jog and touch into these)
+enum {
+  UI_EV_STEP = 1,   // jog up / down: dir -1 = up (previous, lower), +1 = down (next, higher); steps grows while held
+  UI_EV_PUSH,       // jog pushed and let go within 0.5 s: choose
+  UI_EV_HOLD,       // jog push held 0.5 s: back
+  UI_EV_TAP         // touch: x, y in portrait pixels; nothing more until the finger lifts
+};
+typedef struct { uint8_t type; int8_t dir; uint8_t steps; int16_t x, y; } ui_event_t;
 
 extern const char NANOVNA_VERSION[];
 
