@@ -560,12 +560,6 @@ static void lcd_bulk_buffer(int x, int y, int w, int h, pixel_t *buffer) {
   spi_TxBuffer((uint8_t *)buffer, w * h * sizeof(pixel_t));
 #endif
 
-#ifdef __REMOTE_DESKTOP__
-  if (sweep_mode & SWEEP_REMOTE) {
-    remote_region_t rd = {{'b','u','l','k','\r','\n'}, x, y, w, h};;
-    send_region(&rd, (uint8_t *)buffer, w * h * sizeof(pixel_t));
-  }
-#endif
 }
 
 // Copy part of spi_buffer to region, no wait completion after if buffer count !=1
@@ -607,12 +601,6 @@ void lcd_fill(int x, int y, int w, int h) {
   } while(--len);
 #endif
 
-#ifdef __REMOTE_DESKTOP__
-  if (sweep_mode & SWEEP_REMOTE) {
-    remote_region_t rd = {{'f','i','l','l','\r','\n'}, x, y, w, h};
-    send_region(&rd, (uint8_t *)&background_color, sizeof(pixel_t));
-  }
-#endif
 }
 
 #if 0
@@ -661,7 +649,7 @@ void lcd_set_colors(uint16_t fg_idx, uint16_t bg_idx) {
 }
 
 void lcd_blitBitmap(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const uint8_t *b) {
-#if 1 // Use this for remote desktop (in this case bulk operation send to remote)
+#if 1 // Render into spi_buffer and send it in one bulk transfer
   pixel_t *buf = spi_buffer;
   uint32_t bits = 0;
   for (uint32_t c = 0; c < height; c++) {
@@ -816,7 +804,7 @@ void lcd_blitBitmapScale(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_
 int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
   const uint8_t *char_buf = FONT_GET_DATA(ch);
   uint16_t w = FONT_GET_WIDTH(ch);
-#if 1 // Use this for remote desctop (in this case bulk operation send to remote)
+#if 1 // Render into spi_buffer and send it in one bulk transfer
   pixel_t *buf = spi_buffer;
   for (uint32_t c = 0; c < FONT_GET_HEIGHT; c++, char_buf++) {
     for (uint32_t i = 0; i < size; i++) {

@@ -68,8 +68,6 @@ static volatile vna_shellcmd_t  shell_function = 0;
 #define ENABLE_VBAT_OFFSET_COMMAND
 // Info about NanoVNA, need fore soft
 #define ENABLE_INFO_COMMAND
-// Enable color command, allow change config color for traces, grid, menu
-#define ENABLE_COLOR_COMMAND
 // Enable transform command
 #define ENABLE_TRANSFORM_COMMAND
 // Enable sample command
@@ -96,8 +94,6 @@ static volatile vna_shellcmd_t  shell_function = 0;
 //#define ENABLE_BAND_COMMAND
 // Enable scan_bin command (need use ex scan in future)
 #define ENABLE_SCANBIN_COMMAND
-// Enable debug for console command
-//#define DEBUG_CONSOLE_SHOW
 // Enable usart command
 #define ENABLE_USART_COMMAND
 // Enable config command
@@ -149,22 +145,6 @@ const char *info_about[]={
   "Platform: " PLATFORM_NAME,
   0 // sentinel
 };
-
-// Allow draw some debug on LCD
-#ifdef DEBUG_CONSOLE_SHOW
-void my_debug_log(int offs, char *log){
-  static uint16_t shell_line_y = 0;
-  lcd_set_foreground(LCD_FG_COLOR);
-  lcd_set_background(LCD_BG_COLOR);
-  lcd_fill(FREQUENCIES_XPOS1, shell_line_y, LCD_WIDTH-FREQUENCIES_XPOS1, 2 * FONT_GET_HEIGHT);
-  lcd_drawstring(FREQUENCIES_XPOS1 + offs, shell_line_y, log);
-  shell_line_y+=FONT_STR_HEIGHT;
-  if (shell_line_y >= LCD_HEIGHT - FONT_STR_HEIGHT*4) shell_line_y=0;
-}
-#define DEBUG_LOG(offs, text)    my_debug_log(offs, text);
-#else
-#define DEBUG_LOG(offs, text)
-#endif
 
 #ifdef __USE_SMOOTH__
 static float arifmetic_mean(float v0, float v1, float v2){
@@ -235,8 +215,6 @@ static THD_FUNCTION(Thread1, arg)
  * UI (menu, touch, buttons) and plot initialize
  */
   ui_init();
-  //Initialize graph plotting
-  plot_init();
   while (1) {
     bool completed = false;
     uint16_t mask = get_sweep_mask();
@@ -256,7 +234,7 @@ static THD_FUNCTION(Thread1, arg)
     sweep_mode|= SWEEP_UI_MODE;
     ui_process();
     sweep_mode&=~SWEEP_UI_MODE;
-    // Process collected data, calculate trace coordinates and plot only if scan completed
+    // Process collected data only if scan completed
     if (completed) {
 #ifdef __USE_SMOOTH__
 //    START_PROFILE;
@@ -267,14 +245,15 @@ static THD_FUNCTION(Thread1, arg)
 //      START_PROFILE
       if ((props_mode & DOMAIN_MODE) == DOMAIN_TIME) transform_domain(mask);
 //      STOP_PROFILE;
-      // Prepare draw graphics, cache all lines, mark screen cells for redraw
+      // New sweep data ready for the UI
       request_to_redraw(REDRAW_PLOT);
     }
-    request_to_redraw(REDRAW_BATTERY);
-#ifndef DEBUG_CONSOLE_SHOW
-    // plot trace and other indications as raster
-    draw_all();
+#ifdef __USE_BACKUP__
+    if (redraw_request & REDRAW_BACKUP)
+      update_backup_data();
 #endif
+    // Update the screen
+    ui_draw();
   }
 }
 
@@ -561,27 +540,26 @@ VNA_SHELL_FUNCTION(cmd_smooth)
 #ifdef ENABLE_CONFIG_COMMAND
 VNA_SHELL_FUNCTION(cmd_config) {
   static const char cmd_mode_list[] =
-    "auto"
 #ifdef __USE_SMOOTH__
-    "|avg"
+    "avg|"
 #endif
 #ifdef __USE_SERIAL_CONSOLE__
-    "|connection"
+    "connection|"
 #endif
-    "|mode"
-    "|grid"
-    "|dot"
 #ifdef __USE_BACKUP__
-    "|bk"
+    "bk|"
 #endif
 #ifdef __FLIP_DISPLAY__
-    "|flip"
+    "flip|"
 #endif
 #ifdef __DIGIT_SEPARATOR__
-    "|separator"
+    "separator|"
 #endif
 #ifdef __SD_CARD_DUMP_TIFF__
-    "|tif"
+    "tif|"
+#endif
+#ifdef __USB_UID__
+    "uid"
 #endif
   ;
   int idx;
@@ -591,34 +569,6 @@ VNA_SHELL_FUNCTION(cmd_config) {
   else
     shell_printf("usage: config {%s} [0|1]" VNA_SHELL_NEWLINE_STR, cmd_mode_list);
 }
-#endif
-
-#ifdef __VNA_MEASURE_MODULE__
-  VNA_SHELL_FUNCTION(cmd_measure) {
-    static const char cmd_measure_list[] =
-    "none"
-#ifdef __USE_LC_MATCHING__
-    "|lc"        // Add LC match function
-#endif
-#ifdef __S21_MEASURE__
-    "|lcshunt"   // Enable LC shunt measure option
-    "|lcseries"  // Enable LC series  measure option
-    "|xtal"      // Enable XTAL measure option
-    "|filter"    // Enable filter measure option
-#endif
-#ifdef __S11_CABLE_MEASURE__
-    "|cable"     // Enable S11 cable measure option
-#endif
-#ifdef __S11_RESONANCE_MEASURE__
-    "|resonance" // Enable S11 resonance search option
-#endif
-    ;
-    int idx;
-    if (argc == 1 && (idx = get_str_index(argv[0], cmd_measure_list)) >= 0)
-      plot_set_measure_mode(idx);
-    else
-      shell_printf("usage: measure {%s}" VNA_SHELL_NEWLINE_STR, cmd_measure_list);
-  }
 #endif
 
 #ifdef USE_VARIABLE_OFFSET
@@ -876,45 +826,10 @@ config_t config = {
   ._lcd_palette = LCD_DEFAULT_PALETTE,
   ._serial_speed = SERIAL_DEFAULT_BITRATE,
   ._xtal_freq = XTALFREQ,
-  ._measure_r = MEASURE_DEFAULT_R,
-  ._lever_mode = LM_MARKER,
   ._band_mode = 0,
 };
 
 properties_t current_props;
-
-// NanoVNA Default settings
-static const trace_t def_trace[TRACES_MAX] = {//enable, type, channel, smith format, scale, refpos
-  { TRUE, TRC_LOGMAG, 0,   MS_RX, 10.0, NGRIDY-1 },
-  { TRUE, TRC_LOGMAG, 1, MS_REIM, 10.0, NGRIDY-1 },
-  { TRUE, TRC_SMITH,  0,   MS_RX, 1.0,         0 },
-  { TRUE, TRC_PHASE,  1, MS_REIM, 90.0, NGRIDY/2 }
-};
-
-static const marker_t def_markers[MARKERS_MAX] = {
-  { TRUE, 0, 10*SWEEP_POINTS_MAX/100-1, 0 },
-#if MARKERS_MAX > 1
-  {FALSE, 0, 20*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 2
-  {FALSE, 0, 30*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 3
-  {FALSE, 0, 40*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 4
-  {FALSE, 0, 50*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 5
-  {FALSE, 0, 60*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 6
-  {FALSE, 0, 70*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-#if MARKERS_MAX > 7
-  {FALSE, 0, 80*SWEEP_POINTS_MAX/100-1, 0 },
-#endif
-};
 
 // Load propeties default settings
 static void load_default_properties(void) {
@@ -928,25 +843,16 @@ static void load_default_properties(void) {
   current_props._cal_frequency1   = 900000000;    // calibration end   = 900MHz
   current_props._cal_sweep_points = POINTS_COUNT_DEFAULT; // Set calibration default points count
   current_props._cal_status       = 0;
-//=============================================
-  memcpy(current_props._trace, def_trace, sizeof(def_trace));
-  memcpy(current_props._markers, def_markers, sizeof(def_markers));
-//=============================================
   current_props._electrical_delay[0] = 0.0f;
   current_props._electrical_delay[1] = 0.0f;
-  current_props._var_delay       = 0.0f;
   current_props._s21_offset      = 0.0f;
   current_props._portz           = 50.0f;
   current_props._cal_load_r      = 50.0f;
   current_props._velocity_factor = 70;
-  current_props._current_trace   = 0;
-  current_props._active_marker   = 0;
-  current_props._previous_marker = MARKER_INVALID;
   current_props._mode            = 0;
   current_props._reserved        = 0;
   current_props._power           = SI5351_CLK_DRIVE_STRENGTH_AUTO;
   current_props._cal_power       = SI5351_CLK_DRIVE_STRENGTH_AUTO;
-  current_props._measure         = 0;
 //This data not loaded by default
 //current_props._cal_data[5][POINTS_COUNT][2];
 //Checksum add on caldata_save
@@ -967,7 +873,7 @@ typedef union {
     uint32_t points     : 9; //  9 !! limit 511 points!!
     uint32_t bw         : 9; // 18 !! limit 511
     uint32_t id         : 4; // 22 !! 15 save slots
-    uint32_t leveler    : 3; // 25
+    uint32_t reserved   : 3; // 25
     uint32_t brightness : 7; // 32
   };
   uint32_t v;
@@ -978,7 +884,6 @@ void update_backup_data(void) {
     .points     = sweep_points,
     .bw         = config._bandwidth,
     .id         = lastsaveid,
-    .leveler    = lever_mode,
     .brightness = config._brightness
   };
   set_backup_data32(0, bk.v);
@@ -1002,7 +907,6 @@ static void load_settings(void) {
         caldata_recall(0);
       // Here need restore settings not depend from cal data
       config._brightness = bk.brightness;
-      lever_mode         = bk.leveler;
       config._vna_mode   = get_backup_data32(4) | (1<<VNA_MODE_BACKUP); // refresh backup settings
       set_bandwidth(bk.bw);
     } else
@@ -1010,9 +914,6 @@ static void load_settings(void) {
   } else
     caldata_recall(0);   // Try load 0 slot
   update_frequencies();
-#ifdef __VNA_MEASURE_MODULE__
-  plot_set_measure_mode(current_props._measure);
-#endif
 }
 #else
 static void load_settings(void) {
@@ -1025,9 +926,6 @@ static void load_settings(void) {
 int load_properties(uint32_t id) {
   int r = caldata_recall(id);
   update_frequencies();
-#ifdef __VNA_MEASURE_MODULE__
-  plot_set_measure_mode(current_props._measure);
-#endif
   return r;
 }
 
@@ -1095,24 +993,9 @@ extern uint16_t timings[16];
 
 static uint16_t get_sweep_mask(void){
   uint16_t ch_mask = 0;
-#if 0
-  // Sweep only used channels (FIXME strange bug in 400-500M on switch channels if only 1 Trace)
-  int t;
-  for (t = 0; t < TRACES_MAX; t++) {
-    if (!trace[t].enabled)
-      continue;
-    if ((trace[t].channel&1) == 0) ch_mask|= SWEEP_CH0_MEASURE;
-    else/*if (trace[t].channel == 1)*/ ch_mask|= SWEEP_CH1_MEASURE;
-  }
-#else
   // sweep 2 channels in any case
   ch_mask|= SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE;
-#endif
 
-#ifdef __VNA_MEASURE_MODULE__
-  // For measure calculations need data
-  ch_mask|= plot_get_measure_channels();
-#endif
 #ifdef __VNA_Z_RENORMALIZATION__
   if (current_props._portz != cal_load_r)
     ch_mask|= SWEEP_USE_RENORMALIZATION;
@@ -1156,10 +1039,8 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   int delay = 0;
   float offset = vna_expf(s21_offset * (logf(10.0f) / 20.0f));
 //  START_PROFILE;
-  lcd_set_background(LCD_SWEEP_LINE_COLOR);
   // Wait some time for stable power
   int st_delay = DELAY_SWEEP_START;
-  int bar_start = 0;
   int interpolation_idx;
 
   for (; p_sweep < sweep_points; p_sweep++) {
@@ -1219,18 +1100,6 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     }
     if (operation_requested && break_on_operation) break;
     st_delay = 0;
-    // Display SPI made noise on measurement (can see in CW mode), use reduced update
-    if (config._bandwidth >= BANDWIDTH_100){
-      int current_bar =  (p_sweep * WIDTH)/(sweep_points-1);
-      if (current_bar - bar_start > 0){
-        lcd_fill(OFFSETX+CELLOFFSETX + bar_start, OFFSETY, current_bar - bar_start, 1);
-        bar_start = current_bar;
-      }
-    }
-  }
-  if (bar_start){
-    lcd_set_background(LCD_GRID_COLOR);
-    lcd_fill(OFFSETX+CELLOFFSETX, OFFSETY, bar_start, 1);
   }
 
 //  STOP_PROFILE;
@@ -1474,49 +1343,6 @@ VNA_SHELL_FUNCTION(cmd_tcxo)
   si5351_set_tcxo(my_atoui(argv[0]));
 }
 
-void set_marker_index(int m, int idx)
-{
-  if (m == MARKER_INVALID || (uint32_t)idx >= sweep_points) return;
-  markers[m].frequency = getFrequency(idx);
-  if (markers[m].index == idx) return;
-  request_to_draw_marker(markers[m].index); // Mark old marker position for erase
-  markers[m].index = idx;                   // Set new position
-  request_to_redraw(REDRAW_MARKER);
-}
-
-freq_t get_marker_frequency(int marker)
-{
-  if ((uint32_t)marker >= MARKERS_MAX)
-    return 0;
-  return markers[marker].frequency;
-}
-
-static void
-update_marker_index(freq_t fstart, freq_t fstop, uint16_t points)
-{
-  int m, idx;
-  for (m = 0; m < MARKERS_MAX; m++) {
-    // Update index for all markers !!
-    freq_t f = markers[m].frequency;
-    if (f == 0) idx = markers[m].index; // Not need update index in no freq
-    else if (f <= fstart) idx = 0;
-    else if (f >= fstop ) idx = points-1;
-    else { // Search frequency index for marker frequency
-#if 0
-      for (idx = 1; idx < points; idx++) {
-        if (frequencies[idx] <= f) continue;
-        if (f < (frequencies[idx-1]/2 + frequencies[idx]/2)) idx--; // Correct closest idx
-        break;
-      }
-#else
-      float r = ((float)(f - fstart))/(fstop - fstart);
-      idx = r * (points-1);
-#endif
-    }
-    set_marker_index(m, idx);
-  }
-}
-
 static void
 update_frequencies(void)
 {
@@ -1525,16 +1351,13 @@ update_frequencies(void)
 
   set_frequencies(start, stop, sweep_points);
 
-  update_marker_index(start, stop, sweep_points);
-  // set grid layout
-  update_grid(start, stop);
   // Update interpolation flag
   if (needInterpolate(start, stop, sweep_points))
     cal_status|= CALSTAT_INTERPOLATED;
   else
     cal_status&= ~CALSTAT_INTERPOLATED;
 
-  request_to_redraw(REDRAW_BACKUP | REDRAW_PLOT | REDRAW_CAL_STATUS | REDRAW_FREQUENCY | REDRAW_AREA);
+  request_to_redraw(REDRAW_BACKUP | REDRAW_CAL_STATUS | REDRAW_FREQUENCY);
   RESET_SWEEP;
 }
 
@@ -2092,172 +1915,17 @@ VNA_SHELL_FUNCTION(cmd_recall)
   shell_printf("usage: %s 0..%d" VNA_SHELL_NEWLINE_STR, SAVEAREA_MAX-1, "recall");
 }
 
-static const char * const trc_channel_name[] = {
-  "S11", "S21"
-};
-
-const char *get_trace_chname(int t)
-{
-  return trc_channel_name[trace[t].channel&1];
-}
-
-void set_trace_type(int t, int type, int channel)
-{
-  channel&= 1;
-  bool update = trace[t].type != type || trace[t].channel != channel;
-  if (!update) return;
-  if (trace[t].type != type) {
-    trace[t].type = type;
-    // Set default trace refpos
-    set_trace_refpos(t, trace_info_list[type].refpos);
-    // Set default trace scale
-    set_trace_scale(t, trace_info_list[type].scale_unit);
-    request_to_redraw(REDRAW_AREA | REDRAW_PLOT | REDRAW_BACKUP); // need for update grid
-  }
-  set_trace_channel(t, channel);
-}
-
-void set_trace_channel(int t, int channel)
-{
-  channel&= 1;
-  if (trace[t].channel != channel) {
-    trace[t].channel = channel;
-    request_to_redraw(REDRAW_MARKER | REDRAW_PLOT);
-  }
-}
-
-void set_active_trace(int t) {
-  if (current_trace == t) return;
-  current_trace = t;
-  request_to_redraw(REDRAW_MARKER | REDRAW_GRID_VALUE);
-}
-
-void set_trace_scale(int t, float scale)
-{
-  if (trace[t].scale != scale) {
-    trace[t].scale = scale;
-    request_to_redraw(REDRAW_MARKER | REDRAW_GRID_VALUE | REDRAW_PLOT);
-  }
-}
-
-void set_trace_refpos(int t, float refpos)
-{
-  if (trace[t].refpos != refpos) {
-    trace[t].refpos = refpos;
-    request_to_redraw(REDRAW_REFERENCE | REDRAW_GRID_VALUE | REDRAW_PLOT);
-  }
-}
-
-void set_trace_enable(int t, bool enable)
-{
-  trace[t].enabled = enable;
-  current_trace = enable ? t : TRACE_INVALID;
-  if (!enable) {
-    for (int i = 0; i < TRACES_MAX; i++)  // set first enabled as current trace
-      if (trace[i].enabled) {set_active_trace(i); break;}
-  }
-  request_to_redraw(REDRAW_AREA);
-}
-
 void set_electrical_delay(int ch, float seconds)
 {
   if (current_props._electrical_delay[ch] == seconds) return;
   current_props._electrical_delay[ch] = seconds;
-  request_to_redraw(REDRAW_MARKER);
-}
-
-float get_electrical_delay(void)
-{
-  if (current_trace == TRACE_INVALID) return 0.0f;
-  int ch = trace[current_trace].channel;
-  return current_props._electrical_delay[ch];
 }
 
 void set_s21_offset(float offset)
 {
   if (s21_offset != offset) {
     s21_offset = offset;
-    request_to_redraw(REDRAW_MARKER);
-  }
-}
-
-VNA_SHELL_FUNCTION(cmd_trace)
-{
-  uint32_t t;
-  if (argc == 0) {
-    for (t = 0; t < TRACES_MAX; t++) {
-      if (trace[t].enabled) {
-        const char *type = get_trace_typename(trace[t].type, 0);
-        const char *channel = get_trace_chname(t);
-        float scale = get_trace_scale(t);
-        float refpos = get_trace_refpos(t);
-        shell_printf("%d %s %s %f %f" VNA_SHELL_NEWLINE_STR, t, type, channel, scale, refpos);
-      }
     }
-    return;
-  }
-
-  if (get_str_index(argv[0], "all") == 0 &&
-      argc > 1 && get_str_index(argv[1], "off") == 0) {
-    for (t = 0; t < TRACES_MAX; t++)
-      set_trace_enable(t, false);
-    return;
-  }
-
-  t = (uint32_t)my_atoi(argv[0]);
-  if (t >= TRACES_MAX)
-    goto usage;
-  if (argc == 1) {
-    const char *type = get_trace_typename(trace[t].type, 0);
-    const char *channel = get_trace_chname(t);
-    shell_printf("%d %s %s" VNA_SHELL_NEWLINE_STR, t, type, channel);
-    return;
-  }
-  if (get_str_index(argv[1], "off") == 0) {
-    set_trace_enable(t, false);
-    return;
-  }
-#if MAX_TRACE_TYPE != 30
-#error "Trace type enum possibly changed, check cmd_trace function"
-#endif
-  // enum TRC_LOGMAG, TRC_PHASE, TRC_DELAY, TRC_SMITH, TRC_POLAR, TRC_LINEAR, TRC_SWR, TRC_REAL, TRC_IMAG, TRC_R, TRC_X, TRC_Z, TRC_ZPHASE,
-  //      TRC_G, TRC_B, TRC_Y, TRC_Rp, TRC_Xp, TRC_sC, TRC_sL, TRC_pC, TRC_pL, TRC_Q, TRC_Rser, TRC_Xser, TRC_Zser, TRC_Rsh, TRC_Xsh, TRC_Zsh, TRC_Qs21
-  static const char cmd_type_list[] = "logmag|phase|delay|smith|polar|linear|swr|real|imag|r|x|z|zp|g|b|y|rp|xp|cs|ls|cp|lp|q|rser|xser|zser|rsh|xsh|zsh|q21";
-  int type = get_str_index(argv[1], cmd_type_list);
-  if (type >= 0) {
-    int src = trace[t].channel;
-    if (argc > 2) {
-      src = my_atoi(argv[2]);
-      if ((uint32_t)src > 1)
-        goto usage;
-    }
-    set_trace_type(t, type, src);
-    set_trace_enable(t, true);
-    return;
-  }
-
-  static const char cmd_marker_smith[] = "lin|log|ri|rx|rlc|gb|glc|rpxp|rplc|rxsh|rlcsh|rxser|rlcser";
-  // Set marker smith format
-  int format = get_str_index(argv[1], cmd_marker_smith);
-  if (format >=0) {
-    trace[t].smith_format = format;
-    return;
-  }
-  //                                            0      1
-  static const char cmd_scale_ref_list[] = "scale|refpos";
-  if (argc >= 3) {
-    switch (get_str_index(argv[1], cmd_scale_ref_list)) {
-      case 0: set_trace_scale(t, my_atof(argv[2])); break;
-      case 1: set_trace_refpos(t, my_atof(argv[2])); break;
-      default:
-        goto usage;
-    }
-  }
-  return;
-usage:
-  shell_printf("trace {0|1|2|3|all} [%s] [src]" VNA_SHELL_NEWLINE_STR \
-               "trace {0|1|2|3} [%s]" VNA_SHELL_NEWLINE_STR\
-               "trace {0|1|2|3} {%s} {value}" VNA_SHELL_NEWLINE_STR, cmd_type_list, cmd_marker_smith, cmd_scale_ref_list);
 }
 
 VNA_SHELL_FUNCTION(cmd_edelay)
@@ -2287,54 +1955,6 @@ VNA_SHELL_FUNCTION(cmd_s21offset)
     return;
   }
   set_s21_offset(my_atof(argv[0]));     // input value in dB
-}
-
-VNA_SHELL_FUNCTION(cmd_marker)
-{
-  static const char cmd_marker_list[] = "on|off";
-  int t;
-  if (argc == 0) {
-    for (t = 0; t < MARKERS_MAX; t++) {
-      if (markers[t].enabled) {
-        shell_printf("%d %d " VNA_FREQ_FMT_STR "" VNA_SHELL_NEWLINE_STR, t+1, markers[t].index, markers[t].frequency);
-      }
-    }
-    return;
-  }
-  request_to_redraw(REDRAW_MARKER|REDRAW_AREA);
-  // Marker on|off command
-  int enable = get_str_index(argv[0], cmd_marker_list);
-  if (enable >= 0) { // string found: 0 - on, 1 - off
-    active_marker = enable == 1 ? MARKER_INVALID : 0;
-    for (t = 0; t < MARKERS_MAX; t++)
-      markers[t].enabled = enable == 0;
-    return;
-  }
-
-  t = my_atoi(argv[0])-1;
-  if (t < 0 || t >= MARKERS_MAX)
-    goto usage;
-  if (argc == 1) {
-    shell_printf("%d %d " VNA_FREQ_FMT_STR "" VNA_SHELL_NEWLINE_STR, t+1, markers[t].index, markers[t].frequency);
-    active_marker = t;
-    // select active marker
-    markers[t].enabled = TRUE;
-    return;
-  }
-
-  switch (get_str_index(argv[1], cmd_marker_list)) {
-    case 0: markers[t].enabled = TRUE; active_marker = t; return;
-    case 1: markers[t].enabled =FALSE; if (active_marker == t) active_marker = MARKER_INVALID; return;
-    default:
-      // select active marker and move to index
-      markers[t].enabled = TRUE;
-      int index = my_atoi(argv[1]);
-      set_marker_index(t, index);
-      active_marker = t;
-      return;
-  }
- usage:
-  shell_printf("marker [n] [%s|{index}]" VNA_SHELL_NEWLINE_STR, cmd_marker_list);
 }
 
 VNA_SHELL_FUNCTION(cmd_touchcal)
@@ -2372,8 +1992,7 @@ set_domain_mode(int mode) // accept DOMAIN_FREQ or DOMAIN_TIME
 {
   if (mode != (props_mode & DOMAIN_MODE)) {
     props_mode = (props_mode & ~DOMAIN_MODE) | (mode & DOMAIN_MODE);
-    request_to_redraw(REDRAW_FREQUENCY | REDRAW_MARKER);
-    lever_mode = LM_MARKER;
+    request_to_redraw(REDRAW_FREQUENCY);
   }
 }
 
@@ -2642,30 +2261,6 @@ VNA_SHELL_FUNCTION(cmd_info)
 }
 #endif
 
-#ifdef ENABLE_COLOR_COMMAND
-VNA_SHELL_FUNCTION(cmd_color)
-{
-  uint32_t color;
-  uint16_t i;
-  if (argc != 2) {
-    shell_printf("usage: color {id} {rgb24}" VNA_SHELL_NEWLINE_STR);
-    for (i=0; i < MAX_PALETTE; i++) {
-      color = GET_PALETTE_COLOR(i);
-      color = HEXRGB(color);
-      shell_printf(" %2d: 0x%06x" VNA_SHELL_NEWLINE_STR, i, color);
-    }
-    return;
-  }
-  i = my_atoui(argv[0]);
-  if (i >= MAX_PALETTE)
-    return;
-  color = RGBHEX(my_atoui(argv[1]));
-  config._lcd_palette[i] = color;
-  // Redraw all
-  request_to_redraw(REDRAW_ALL);
-}
-#endif
-
 #ifdef ENABLE_I2C_COMMAND
 VNA_SHELL_FUNCTION(cmd_i2c){
   if (argc != 3) {
@@ -2764,45 +2359,6 @@ VNA_SHELL_FUNCTION(cmd_usart)
 #endif
 #endif
 
-#ifdef __REMOTE_DESKTOP__
-void send_region(remote_region_t *rd, uint8_t * buf, uint16_t size)
-{
-  if (SDU1.config->usbp->state == USB_ACTIVE) {
-    shell_write(rd, sizeof(remote_region_t));
-    shell_write(buf, size);
-    shell_write(VNA_SHELL_PROMPT_STR VNA_SHELL_NEWLINE_STR, 6);
-  }
-  else
-    sweep_mode&=~SWEEP_REMOTE;
-}
-
-VNA_SHELL_FUNCTION(cmd_refresh)
-{
-  static const char cmd_enable_list[] = "on|off";
-  if (argc != 1) return;
-  int enable = get_str_index(argv[0], cmd_enable_list);
-       if (enable == 0) sweep_mode|= SWEEP_REMOTE;
-  else if (enable == 1) sweep_mode&=~SWEEP_REMOTE;
-  // redraw all on screen
-  request_to_redraw(REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_AREA | REDRAW_BATTERY);
-}
-
-VNA_SHELL_FUNCTION(cmd_touch)
-{
-  if (argc != 2) return;
-  remote_touch_set(REMOTE_PRESS, my_atoi(argv[0]), my_atoi(argv[1]));
-}
-
-VNA_SHELL_FUNCTION(cmd_release)
-{
-  int16_t x = -1, y = -1;
-  if (argc == 2) {
-    x = my_atoi(argv[0]);
-    y = my_atoi(argv[1]);
-  }
-  remote_touch_set(REMOTE_RELEASE, x, y);
-}
-#endif
 
 #ifdef ENABLE_SD_CARD_COMMAND
 #ifndef __USE_SD_CARD__
@@ -2879,21 +2435,6 @@ VNA_SHELL_FUNCTION(cmd_sd_delete)
 }
 #endif
 
-#ifdef __SD_CARD_LOAD__
-VNA_SHELL_FUNCTION(cmd_msg)
-{
-  if (argc == 0) {
-    shell_printf("usage: msg delay [text] [header]" VNA_SHELL_NEWLINE_STR);
-    return;
-  }
-  uint32_t delay = my_atoui(argv[0]);
-  char *header = 0, *text = 0;
-  if (argc > 1) text = argv[1];
-  if (argc > 2) header = argv[2];
-  ui_message_box(header, text, delay);
-}
-#endif
-
 //=============================================================================
 VNA_SHELL_FUNCTION(cmd_help);
 
@@ -2911,8 +2452,6 @@ typedef struct {
 #define CMD_BREAK_SWEEP 2
 // Command can run in shell thread (if sweep thread process UI, not sweep)
 #define CMD_RUN_IN_UI   4
-// Command can run in load script
-#define CMD_RUN_IN_LOAD 8
 
 static const VNAShellCommand commands[] =
 {
@@ -2922,13 +2461,13 @@ static const VNAShellCommand commands[] =
 #endif
     {"data"        , cmd_data        , 0},
     {"frequencies" , cmd_frequencies , 0},
-    {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-    {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-    {"power"       , cmd_power       , CMD_RUN_IN_LOAD},
+    {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"power"       , cmd_power       , 0},
 #ifdef USE_VARIABLE_OFFSET
-    {"offset"      , cmd_offset      , CMD_WAIT_MUTEX|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+    {"offset"      , cmd_offset      , CMD_WAIT_MUTEX|CMD_RUN_IN_UI},
 #endif
-    {"bandwidth"   , cmd_bandwidth   , CMD_RUN_IN_LOAD},
+    {"bandwidth"   , cmd_bandwidth   , 0},
 #ifdef __USE_RTC__
     {"time"        , cmd_time        , CMD_RUN_IN_UI},
 #endif
@@ -2938,15 +2477,15 @@ static const VNAShellCommand commands[] =
     {"sd_delete"   , cmd_sd_delete   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #endif
 #ifdef __VNA_ENABLE_DAC__
-    {"dac"         , cmd_dac         , CMD_RUN_IN_LOAD},
+    {"dac"         , cmd_dac         , 0},
 #endif
-    {"saveconfig"  , cmd_saveconfig  , CMD_RUN_IN_LOAD},
-    {"clearconfig" , cmd_clearconfig , CMD_RUN_IN_LOAD},
+    {"saveconfig"  , cmd_saveconfig  , 0},
+    {"clearconfig" , cmd_clearconfig , 0},
 #ifdef ENABLED_DUMP_COMMAND
     {"dump"        , cmd_dump        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
 #ifdef ENABLE_PORT_COMMAND
-    {"port"        , cmd_port        , CMD_RUN_IN_LOAD},
+    {"port"        , cmd_port        , 0},
 #endif
 #ifdef ENABLE_STAT_COMMAND
     {"stat"        , cmd_stat        , CMD_WAIT_MUTEX},
@@ -2962,57 +2501,41 @@ static const VNAShellCommand commands[] =
 #endif
     {"touchcal"    , cmd_touchcal    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"touchtest"   , cmd_touchtest   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
-    {"pause"       , cmd_pause       , CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-    {"resume"      , cmd_resume      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-#ifdef __SD_CARD_LOAD__
-    {"msg"         , cmd_msg         , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_LOAD},
-#endif
+    {"pause"       , cmd_pause       , CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"resume"      , cmd_resume      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
     {"cal"         , cmd_cal         , CMD_WAIT_MUTEX},
-    {"save"        , cmd_save        , CMD_RUN_IN_LOAD},
-    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-    {"trace"       , cmd_trace       , CMD_RUN_IN_LOAD},
-    {"marker"      , cmd_marker      , CMD_RUN_IN_LOAD},
-    {"edelay"      , cmd_edelay      , CMD_RUN_IN_LOAD},
-    {"s21offset"   , cmd_s21offset   , CMD_RUN_IN_LOAD},
+    {"save"        , cmd_save        , 0},
+    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"edelay"      , cmd_edelay      , 0},
+    {"s21offset"   , cmd_s21offset   , 0},
     {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-#ifdef __VNA_MEASURE_MODULE__
-    {"measure"     , cmd_measure     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-#endif
-#ifdef __REMOTE_DESKTOP__
-    {"refresh"     , cmd_refresh     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"touch"       , cmd_touch       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"release"     , cmd_release     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-#endif
-    {"vbat"        , cmd_vbat        , CMD_RUN_IN_LOAD},
-    {"tcxo"        , cmd_tcxo        , CMD_RUN_IN_LOAD},
-    {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_LOAD},
+    {"vbat"        , cmd_vbat        , 0},
+    {"tcxo"        , cmd_tcxo        , 0},
+    {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef __USE_SMOOTH__
-    {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+    {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #endif
 #ifdef ENABLE_CONFIG_COMMAND
-    {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+    {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #endif
 #ifdef __USE_SERIAL_CONSOLE__
 #ifdef ENABLE_USART_COMMAND
-    {"usart_cfg"   , cmd_usart_cfg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
-    {"usart"       , cmd_usart       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+    {"usart_cfg"   , cmd_usart_cfg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"usart"       , cmd_usart       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #endif
 #endif
 #ifdef ENABLE_VBAT_OFFSET_COMMAND
-    {"vbat_offset" , cmd_vbat_offset , CMD_RUN_IN_LOAD},
+    {"vbat_offset" , cmd_vbat_offset , 0},
 #endif
 #ifdef ENABLE_TRANSFORM_COMMAND
-    {"transform"   , cmd_transform   , CMD_RUN_IN_LOAD},
+    {"transform"   , cmd_transform   , 0},
 #endif
-    {"threshold"   , cmd_threshold   , CMD_RUN_IN_LOAD},
+    {"threshold"   , cmd_threshold   , 0},
     {"help"        , cmd_help        , 0},
 #ifdef ENABLE_INFO_COMMAND
     {"info"        , cmd_info        , 0},
 #endif
     {"version"     , cmd_version     , 0},
-#ifdef ENABLE_COLOR_COMMAND
-    {"color"       , cmd_color       , CMD_RUN_IN_LOAD},
-#endif
 #ifdef ENABLE_I2C_COMMAND
     {"i2c"         , cmd_i2c         , CMD_WAIT_MUTEX},
 #endif
@@ -3213,7 +2736,6 @@ static int VNAShell_readLine(char *line, int max_size)
 //
 static void VNAShell_executeLine(char *line)
 {
-  DEBUG_LOG(0, line); // debug console log
   // Execute line
   const VNAShellCommand *scp = VNAShell_parceLine(line);
   if (scp) {
@@ -3232,66 +2754,9 @@ static void VNAShell_executeLine(char *line)
 //      } while (shell_function);
     } else
       scp->sc_function(shell_nargs - 1, &shell_args[1]);
-//  DEBUG_LOG(10, "ok");
   } else if (**shell_args) // unknown command (not empty), ignore <CR>
     shell_printf("%s?" VNA_SHELL_NEWLINE_STR, shell_args[0]);
 }
-
-void VNAShell_executeCMDLine(char *line) {
-  // Disable shell output (not allow shell_printf write, but not block other output!!)
-  shell_stream = NULL;
-  const VNAShellCommand *scp = VNAShell_parceLine(line);
-  if (scp && (scp->flags & CMD_RUN_IN_LOAD))
-    scp->sc_function(shell_nargs - 1, &shell_args[1]);
-  PREPARE_STREAM;
-}
-
-#ifdef __SD_CARD_LOAD__
-#ifndef __USE_SD_CARD__
-#error "Need enable SD card support __USE_SD_CARD__ in nanovna.h, for use __SD_CARD_LOAD__"
-#endif
-bool sd_card_load_config(void){
-  // Mount card
-  if (f_mount(fs_volume, "", 1) != FR_OK)
-    return FALSE;
-
-  if (f_open(fs_file, "config.ini", FA_OPEN_EXISTING | FA_READ) != FR_OK)
-    return FALSE;
-
-  // Disable shell output (not allow shell_printf write, but not block other output!!)
-  shell_stream = NULL;
-  char *buf = (char *)spi_buffer;
-  UINT size = 0;
-
-  uint16_t j = 0, i;
-  while (f_read(fs_file, buf, 512, &size) == FR_OK && size > 0){
-    i = 0;
-    while (i < size) {
-      uint8_t c = buf[i++];
-      // New line (Enter)
-      if (c == '\r') {
-//        shell_line[j  ] = '\r';
-//        shell_line[j+1] = '\n';
-//        shell_line[j+2] = 0;
-//        shell_printf(shell_line);
-        shell_line[j] = 0; j = 0;
-        const VNAShellCommand *scp = VNAShell_parceLine(shell_line);
-        if (scp && (scp->flags&CMD_RUN_IN_LOAD))
-          scp->sc_function(shell_nargs - 1, &shell_args[1]);
-        continue;
-      }
-      // Others (skip)
-      if (c < 0x20) continue;
-      // Store
-      if (j < VNA_SHELL_MAX_LENGTH - 1)
-        shell_line[j++] = (char)c;
-    }
-  }
-  f_close(fs_file);
-  PREPARE_STREAM;
-  return TRUE;
-}
-#endif
 
 #ifdef VNA_SHELL_THREAD
 static THD_WORKING_AREA(waThread2, /* cmd_* max stack size + alpha */442);

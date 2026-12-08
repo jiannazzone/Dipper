@@ -60,7 +60,7 @@ int config_recall(void) {
 
   if (src->magic != CONFIG_MAGIC || checksum(src, sizeof *src - sizeof src->checksum) != src->checksum)
     return -1;
-  // duplicated saved data onto sram to be able to modify marker/trace
+  // duplicated saved data onto sram to be able to modify it
   memcpy(&config, src, sizeof(config_t));
   return 0;
 }
@@ -107,7 +107,7 @@ int caldata_recall(uint32_t id) {
   }
   // active configuration points to save data on flash memory
   lastsaveid = id;
-  // duplicated saved data onto sram to be able to modify marker/trace
+  // duplicated saved data onto sram to be able to modify it
   memcpy(&current_props, src, sizeof(properties_t));
   return 0;
 }
