@@ -43,3 +43,14 @@ make flash      # with the H in DFU mode (hold the jog in at power-on)
 ```
 
 Needs `arm-none-eabi-gcc` and `dfu-util`.
+
+Every push to `main` and every pull request is built by
+[GitHub Actions](.github/workflows/build.yml) with the Arm GNU Toolchain
+15.2.rel1. The build fails on compiler warnings in Dipper's own code (warnings
+from the vendored ChibiOS are allowed), the job summary shows flash and RAM
+use, and the firmware (`Dipper-H.bin`, `.hex`, `.elf`) is attached to the run.
+Run the same check locally after a build:
+
+```
+make 2>&1 | tee build.log && tools/ci-check.sh build.log
+```

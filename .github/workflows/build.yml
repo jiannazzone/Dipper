@@ -1,0 +1,67 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  firmware:
+    name: Dipper-H firmware
+    runs-on: ubuntu-24.04
+    env:
+      # Arm GNU Toolchain, pinned with Arm's published SHA-256
+      ARM_GCC_VERSION: 15.2.rel1
+      ARM_GCC_SHA256: 597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache toolchain
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/arm-gnu-toolchain
+          key: arm-gnu-toolchain-${{ env.ARM_GCC_VERSION }}-x86_64
+
+      - name: Download toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          url="https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GCC_VERSION}/binrel/arm-gnu-toolchain-${ARM_GCC_VERSION}-x86_64-arm-none-eabi.tar.xz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/toolchain.tar.xz" "$url"
+          echo "${ARM_GCC_SHA256}  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          mkdir -p ~/arm-gnu-toolchain
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C ~/arm-gnu-toolchain --strip-components=1
+
+      - name: Add toolchain to PATH
+        run: |
+          echo "$HOME/arm-gnu-toolchain/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          arm-none-eabi-gcc --version | head -1
+          make -j"$(nproc)" 2>&1 | tee build.log
+
+      - name: Check warnings and size
+        run: tools/ci-check.sh build.log build/Dipper-H.elf | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Dipper-H-${{ github.sha }}
+          path: |
+            build/Dipper-H.bin
+            build/Dipper-H.hex
+            build/Dipper-H.elf
+          if-no-files-found: error
