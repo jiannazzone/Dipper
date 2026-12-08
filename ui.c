@@ -21,7 +21,7 @@
 
 /*
  * Dipper input layer: jog switch, resistive touch panel, touch calibration,
- * DFU entry, and a portrait test screen drawn with dt_gfx. NanoVNA-D's
+ * and a portrait test screen drawn with dt_gfx. NanoVNA-D's
  * landscape menus, keypads and file browser have been removed; the portrait
  * UI (doc/ui-plan.md) replaces the test screen.
  */
@@ -33,7 +33,7 @@
 
 // Screen orientation. dt_gfx screens are portrait with the ports on top
 // (rotation 1, MADCTL MY on the ILI9341); 'config flip 1' turns them over.
-// Touch calibration, the touch test and the DFU message still draw landscape
+// Touch calibration and the touch test still draw landscape
 // with lcd.c's own text.
 #define UI_ROT_PORTRAIT       1
 #define UI_ROT_PORTRAIT_FLIP  3
@@ -355,20 +355,6 @@ void ui_touch_draw_test(void) {
   }
   request_to_redraw(REDRAW_ALL);
 }
-
-#ifdef __DFU_SOFTWARE_MODE__
-void ui_enter_dfu(void) {
-  touch_stop_watchdog();
-  ui_set_landscape();
-  int x = 5, y = 20;
-  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
-  // leave a last message
-  lcd_clear_screen();
-  lcd_drawstring(x, y, "DFU: Device Firmware Update Mode\n"
-                       "To exit DFU mode, please reset device yourself.");
-  boardDFUEnter();
-}
-#endif
 
 //*******************************************************************************
 // config._vna_mode flags

@@ -42,12 +42,6 @@
 #include "NANOVNA_STM32_F072/rtc_v2.c"
 #endif
 
-// Compact STM32 DAC library
-#if HAL_USE_DAC == TRUE
-#error "Need disable HAL_USE_DAC in halconf.h for use VNA_DAC"
-#endif
-#include "NANOVNA_STM32_F072/dac_v1.c"
-
 // Compact STM32 I2S library
 #if HAL_USE_I2S == TRUE
 #error "Need disable HAL_USE_DAC in halconf.h for use VNA_DAC"

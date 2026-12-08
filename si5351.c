@@ -92,11 +92,9 @@ void si5351_bulk_write(const uint8_t *buf, int len) {
   i2c_transfer(SI5351_I2C_ADDR, buf, len);
 }
 
-#if 0
 bool si5351_bulk_read(uint8_t reg, uint8_t* buf, int len) {
   return i2c_receive(SI5351_I2C_ADDR, &reg, 1, buf, len);
 }
-#endif
 
 #if 0
 static void si5351_wait_pll_lock(void) {

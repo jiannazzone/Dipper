@@ -29,12 +29,7 @@
 
 // Enable DMA mode for send data to LCD (Need enable HAL_USE_SPI in halconf.h)
 #define __USE_DISPLAY_DMA__
-// LCD or hardware allow change brightness
-//#define __LCD_BRIGHTNESS__
-// Use DAC
-//#define __VNA_ENABLE_DAC__
-// Allow enter to DFU from command
-#define __DFU_SOFTWARE_MODE__
+// No firmware DFU entry: on the H it hangs. Enter DFU by holding the jog in at power-on.
 // Add RTC clock support
 #define __USE_RTC__
 // Add RTC backup registers support
@@ -470,11 +465,11 @@ typedef struct config {
   int32_t  _IF_freq;
   int16_t  _touch_cal[4];
   uint16_t _vna_mode;
-  uint16_t _dac_value;
+  uint16_t _unused0;             // was the H4's backlight DAC value (layout kept)
   uint16_t _vbat_offset;
   uint16_t _bandwidth;
   uint8_t  _band_mode;           // generator chip: 0 Si5351, 1 MS5351, 2 SWC5351
-  uint8_t  _brightness;
+  uint8_t  _unused1;             // was the backlight brightness (the H's is fixed; layout kept)
   uint16_t _lcd_palette[MAX_PALETTE];
   uint32_t _xtal_freq;
   uint32_t _reserved[4];
@@ -539,8 +534,6 @@ static inline void request_to_redraw(uint16_t mask) {redraw_request|= mask;}
 // Define LCD pixel format (8 or 16 bit)
 //#define LCD_8BIT_MODE
 #define LCD_16BIT_MODE
-// Default LCD brightness if display support it
-#define DEFAULT_BRIGHTNESS  70
 // Data size for one pixel data read from display in bytes
 #define LCD_RX_PIXEL_SIZE  3
 
@@ -742,7 +735,6 @@ void handle_touch_interrupt(void);
 
 void ui_touch_cal_exec(void);
 void ui_touch_draw_test(void);
-void ui_enter_dfu(void);
 
 // Jog switch events
 #define EVT_BUTTON_SINGLE_CLICK     0x01

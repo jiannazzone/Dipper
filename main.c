@@ -85,7 +85,8 @@ static volatile vna_shellcmd_t  shell_function = 0;
 // Enable port command, used for debug
 //#define ENABLE_PORT_COMMAND
 // Enable si5351 register write, used for debug
-//#define ENABLE_SI5351_REG_WRITE
+// Enable si command: read / write generator registers (chip detection, #11)
+#define ENABLE_SI5351_REG_COMMAND
 // Enable i2c timing command, used for debug
 //#define ENABLE_I2C_TIMINGS
 // Enable band setting command, used for debug
@@ -303,17 +304,12 @@ VNA_SHELL_FUNCTION(cmd_resume)
 
 VNA_SHELL_FUNCTION(cmd_reset)
 {
-  (void)argc;
-  (void)argv;
-#ifdef __DFU_SOFTWARE_MODE__
-  if (argc == 1) {
-    if (get_str_index(argv[0], "dfu") == 0) {
-      shell_printf("Performing reset to DFU mode" VNA_SHELL_NEWLINE_STR);
-      ui_enter_dfu();
-      return;
-    }
+  // Entering DFU from the firmware hangs the H: say how to do it instead
+  if (argc == 1 && get_str_index(argv[0], "dfu") == 0) {
+    shell_printf("DFU from the firmware is not supported on the NanoVNA-H." VNA_SHELL_NEWLINE_STR \
+                 "Switch it off, hold the jog switch in, switch it on, then let go." VNA_SHELL_NEWLINE_STR);
+    return;
   }
-#endif
   shell_printf("Performing reset" VNA_SHELL_NEWLINE_STR);
   NVIC_SystemReset();
 }
@@ -439,18 +435,6 @@ usage:
 }
 #endif
 
-#ifdef __VNA_ENABLE_DAC__
-VNA_SHELL_FUNCTION(cmd_dac)
-{
-  if (argc != 1) {
-    shell_printf("usage: %s" VNA_SHELL_NEWLINE_STR \
-                 "current: %u" VNA_SHELL_NEWLINE_STR, "dac {value(0-4095)}", config._dac_value);
-    return;
-  }
-  dac_setvalue_ch2(my_atoui(argv[0])&0xFFF);
-}
-#endif
-
 VNA_SHELL_FUNCTION(cmd_threshold)
 {
   uint32_t value;
@@ -560,8 +544,6 @@ config_t config = {
   ._IF_freq    = FREQUENCY_OFFSET,
   ._touch_cal  = DEFAULT_TOUCH_CONFIG,
   ._vna_mode   = 0, // USB mode, search max
-  ._brightness = DEFAULT_BRIGHTNESS,
-  ._dac_value   = 1922,
   ._vbat_offset = 420,
   ._bandwidth = BANDWIDTH_1000,
   ._lcd_palette = LCD_DEFAULT_PALETTE,
@@ -607,8 +589,7 @@ typedef union {
     uint32_t points     : 9; //  9 !! limit 511 points!!
     uint32_t bw         : 9; // 18 !! limit 511
     uint32_t id         : 5; // 23 !! 31 save slots, 31: none (NO_SAVE_SLOT)
-    uint32_t reserved   : 2; // 25
-    uint32_t brightness : 7; // 32
+    uint32_t reserved   : 9; // 32 (was 2 + 7 bits of brightness)
   };
   uint32_t v;
 } backup_0;
@@ -618,7 +599,6 @@ void update_backup_data(void) {
     .points     = sweep_points,
     .bw         = config._bandwidth,
     .id         = lastsaveid,
-    .brightness = config._brightness
   };
   set_backup_data32(0, bk.v);
   set_backup_data32(1, frequency0);
@@ -637,7 +617,6 @@ static void load_settings(void) {
       if (bk.id < SAVEAREA_MAX) slot = bk.id;                    // the slot in use at power off
       from_backup = true;
       // Here need restore settings not depend from cal data
-      config._brightness = bk.brightness;
       config._vna_mode   = get_backup_data32(4) | (1<<VNA_MODE_BACKUP); // refresh backup settings
       set_bandwidth(bk.bw);
     }
@@ -1726,25 +1705,29 @@ VNA_SHELL_FUNCTION(cmd_si5351time)
 }
 #endif
 
-#ifdef ENABLE_SI5351_REG_WRITE
+#ifdef ENABLE_SI5351_REG_COMMAND
+// si {reg} [count]: read generator registers; si w {reg} {data}: write one
 VNA_SHELL_FUNCTION(cmd_si5351reg)
 {
-#if 0
-  (void) argc;
-  uint32_t reg = my_atoui(argv[0]);
-  uint8_t buf[1] = {0xAA};
-  if (si5351_bulk_read(reg, buf, 1))
-    shell_printf("si reg[%d] = 0x%02x" VNA_SHELL_NEWLINE_STR, reg, buf[0]);
-#else
-  if (argc != 2) {
-    shell_printf("usage: si reg data" VNA_SHELL_NEWLINE_STR);
+  if (argc == 3 && get_str_index(argv[0], "w") == 0) {
+    uint8_t buf[] = { (uint8_t)my_atoui(argv[1]), (uint8_t)my_atoui(argv[2]) };
+    si5351_bulk_write(buf, 2);
     return;
   }
-  uint8_t reg = my_atoui(argv[0]);
-  uint8_t dat = my_atoui(argv[1]);
-  uint8_t buf[] = { reg, dat };
-  si5351_bulk_write(buf, 2);
-#endif
+  if (argc < 1 || argc > 2) {
+    shell_printf("usage: si {reg} [count] | si w {reg} {data}" VNA_SHELL_NEWLINE_STR);
+    return;
+  }
+  uint32_t reg = my_atoui(argv[0]), n = argc == 2 ? my_atoui(argv[1]) : 1;
+  if (n < 1) n = 1;
+  if (n > 16) n = 16;
+  uint8_t buf[16];
+  if (reg > 255 || reg + n > 256 || !si5351_bulk_read(reg, buf, n)) {
+    shell_printf("err: no answer" VNA_SHELL_NEWLINE_STR);
+    return;
+  }
+  for (uint32_t i = 0; i < n; i++)
+    shell_printf("%d: 0x%02x" VNA_SHELL_NEWLINE_STR, reg + i, buf[i]);
 }
 #endif
 
@@ -1958,9 +1941,6 @@ static const VNAShellCommand commands[] =
     {"sd_read"     , cmd_sd_read     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"sd_delete"   , cmd_sd_delete   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
-#ifdef __VNA_ENABLE_DAC__
-    {"dac"         , cmd_dac         , 0},
-#endif
     {"saveconfig"  , cmd_saveconfig  , 0},
     {"clearconfig" , cmd_clearconfig , 0},
 #ifdef ENABLED_DUMP_COMMAND
@@ -2011,8 +1991,8 @@ static const VNAShellCommand commands[] =
 #ifdef ENABLE_I2C_COMMAND
     {"i2c"         , cmd_i2c         , CMD_WAIT_MUTEX},
 #endif
-#ifdef ENABLE_SI5351_REG_WRITE
-    {"si"          , cmd_si5351reg   , CMD_WAIT_MUTEX},
+#ifdef ENABLE_SI5351_REG_COMMAND
+    {"si"          , cmd_si5351reg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
 #ifdef ENABLE_LCD_COMMAND
     {"lcd"         , cmd_lcd         , CMD_WAIT_MUTEX},
@@ -2204,13 +2184,6 @@ int main(void)
  */
 #ifdef __USE_RTC__
   rtc_init();
-#endif
-
-/*
- * Starting DAC1 driver, setting up the output pin as analog as suggested by the Reference Manual.
- */
-#if defined(__VNA_ENABLE_DAC__) ||  defined(__LCD_BRIGHTNESS__)
-  dac_init();
 #endif
 
 /*
