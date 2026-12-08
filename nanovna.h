@@ -718,9 +718,14 @@ get_sweep_frequency(uint16_t type)
   return 0;
 }
 
+// Calibration slots (cal_sd.c): files on the SD card, an index and the last one
+// saved in flash
 int caldata_save(uint32_t id);
-int caldata_recall(uint32_t id);
-const properties_t *get_properties(uint32_t id);
+int caldata_recall(uint32_t id);              // 0 loaded; 1 not loaded (settings only, no calibration)
+const properties_t *get_properties(uint32_t id);   // a slot's settings: only the fields before _reserved
+int caldata_last_saved(void);                 // the slot in the flash copy, -1 none
+void caldata_sd_enable(void);                 // SPI and the card are up: slots may use it
+int caldata_sd_sync(void);                    // copy to the card what only flash has; slots on the card, -1 no card
 
 int config_save(void);
 int config_recall(void);
