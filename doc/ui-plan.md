@@ -33,8 +33,8 @@ ladder.
 
 ## The device
 
-- 240 x 320 portrait, ports on top (the H's LCD is mounted the other way from
-  the H4's: [#11](https://github.com/jiannazzone/Dipper/issues/11)).
+- 240 x 320 portrait, ports on top, PORT 1 on the right (the H's LCD is
+  mounted the other way from the H4's: [#11](https://github.com/jiannazzone/Dipper/issues/11)).
 - Jog switch: up, down, push. Dipper also uses a held push (0.5 s).
 - Resistive touch; calibrated on first boot ([#20](https://github.com/jiannazzone/Dipper/issues/20)).
 - No backlight control, so themes do the work for sunlight and night.
@@ -78,7 +78,7 @@ first boot ──> touch calibration ──> generator chip ──┐
 ### Main SWR screen ([#13](https://github.com/jiannazzone/Dipper/issues/13))
 
 - **Status bar:** band name (tap: band picker), its range, calibration state,
-  battery.
+  battery icon (four bars, see Decisions).
 - **Readout:** SWR at the dip, or at the marker once moved, in 48 px; the
   quality word and its threshold; the frequency.
 - **Details:** R + jX, 2:1 width, return loss.
@@ -150,7 +150,8 @@ explains the dip, the marker and the keys.
 
 No saved Dipper config: touch calibration (two corner targets, then a check
 target), skippable with a jog push; then the generator chip, with "Not sure?
-Keep Si5351"; then the main screen. The config is saved straight away.
+Keep the default" (or detected, see Decisions); then the main screen. The
+config is saved straight away.
 
 ## Visual system
 
@@ -197,24 +198,45 @@ the lengthen / shorten percentage, Buy-me-a-coffee QR codes. Dipper's README
 promises "no Smith charts, no S21, no TDR, no menus nine levels deep"; any of
 these can come back later as a Menu item if people ask.
 
-## Open questions
+## Decisions
 
-1. **Band plan region.** The list follows the US (MURS, GMRS, 1.25 m, 60 m
-   channels as a range). Add region choice, or a per-region band table at
-   build time?
-2. **HF calibration granularity.** One calibration per band (most accurate,
-   ten calibrations for HF) or also one wide HF calibration (1.5 to 30 MHz,
-   interpolated)? All-HF scan needs one or the other.
-3. **Push on the main screen.** Push opens the menu, hold returns the marker
-   to the dip. Is push-for-menu discoverable enough, or should the jog panel's
-   behaviour be shown on first use?
-4. **Quality thresholds and words.** GOOD 1.5, OK 2, HIGH 3. Is 1.5 the right
-   line for "good", and should VHF / UHF use the same?
-5. **Battery.** Percentage, voltage, or an icon? The H's battery reading is
-   rough.
-6. **Help depth.** A few lines per screen, or a short manual in the device?
-7. **Generator chip.** Can the firmware detect Si5351 vs MS5351, so first
-   boot doesn't have to ask?
+1. **One band table for everyone.** Ham bands use the widest edges any IARU
+   region allocates (40 m 7.0 to 7.3, 80 m 3.5 to 4.0, 2 m 144 to 148, 70 cm
+   420 to 450, and so on), so a dip that is in band anywhere reads as in band.
+   Most people tune near the centre, and the sweep runs 30 % past each edge
+   anyway. Services keep their usual allocation (Marine, Airband, CB, LoRa
+   433 / 868 / 915). MURS and GMRS / FRS are US-only and stay in Other; PMR446
+   could join them for Europe.
+2. **Both kinds of HF calibration.** Each band can have its own calibration
+   (exact, for tuning), and there is one "All HF" calibration (1.5 to 30 MHz,
+   101 points, one every 285 kHz). All-HF scan uses it, and so does any HF
+   band without its own, shown as CAL ~. There is room: a calibration is a
+   2.5 KB file on the SD card, flash keeps one copy of the last one, only one
+   is in RAM at a time, and stage 1 left about 62 KB of code flash free.
+3. **Push opens the menu** on the main screen; hold returns the marker to the
+   dip.
+4. **One set of thresholds** for every band: GOOD up to 1.5, OK up to 2, HIGH
+   up to 3, VERY HIGH above.
+5. **Battery as an icon with four bars,** plus a low warning, not a
+   percentage. The firmware reads the cell through a diode on the MCU's VBAT
+   pin and adds a fixed 420 mV for the diode, which drifts with temperature
+   and current. A Li-ion cell's voltage is flat between about 20 % and 80 %
+   and sags under the analyzer's load, so a percentage would look more exact
+   than it is. Either costs a few hundred bytes; the icon is the honest one.
+   NanoVNA-D drew bars between 3.2 and 4.1 V.
+6. **Help is a few lines per screen.**
+7. **Generator chip detection: worth trying, not promised.** The Si5351's
+   register 0 holds a revision ID and PLL lock bits; the firmware has the
+   read for it but compiles it out. Whether the MS5351 or SWC5351 answer
+   differently is unknown: read the registers on each kind of board
+   ([#11](https://github.com/jiannazzone/Dipper/issues/11)). Until then
+   first boot asks.
+
+### Still open
+
+- **Default generator chip.** DipStick-H's README says most new H units have
+  the MS5351. If so, "keep the default" should mean MS5351, not Si5351.
+  Check on new units before stage 3.
 
 ## Issues
 
