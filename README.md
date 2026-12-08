@@ -60,3 +60,8 @@ make 2>&1 | tee build.log && tools/ci-check.sh build.log
 
 `make test` builds and runs the host tests (calibration slots in flash)
 with the computer's own C compiler; CI runs them too.
+
+`make sim` draws Dipper's screens on the computer, through the same drawing
+code as the H, for a set of simulated sweeps and jog / touch events, and
+saves them as `build/sim/*.png` (CI attaches them to each run). It fails if a
+screen's display list overflows or two texts overlap.

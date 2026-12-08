@@ -1,0 +1,174 @@
+/*
+ * Dipper's PC simulator: draws the screens (screens.c) through dt_gfx, as on
+ * the H, for scripted sweeps and input events, and writes each frame as a
+ * 240 x 320 PNG. A frame fails the run if its display list overflows, its
+ * text would not fit the H's display-list memory, or two texts overlap.
+ *
+ *   make sim            # writes the PNGs to build/sim
+ *
+ * GPL v3 or later, same as NanoVNA-D.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <sys/stat.h>
+#include "sim_env.h"
+#include "screens.h"
+
+// dt_gfx.h declares these for the H (vna_math.c); the host has libm
+#undef vna_sqrtf
+float vna_sqrtf(float x) { return sqrtf(x); }
+float vna_atan2f(float y, float x) { return atan2f(y, x); }
+float vna_log10f_x_10(float x) { return 10.0f * log10f(x); }
+
+//------------------------------------------------------------------------------
+// Simulated firmware state
+//------------------------------------------------------------------------------
+float    measured[1][SWEEP_POINTS_MAX][2];
+uint16_t sim_sweep_points = SWEEP_POINTS_MAX, sim_cal_status = CALSTAT_APPLY;
+static double f_start = 13.825e6, f_stop = 14.525e6;
+static int redraws;
+
+freq_t getFrequency(uint16_t i) { return (freq_t)(f_start + (f_stop - f_start) * i / (sweep_points - 1) + 0.5); }
+void request_to_redraw(uint16_t mask) { (void)mask; redraws++; }
+
+// S11 of a series RLC antenna: resonance f0, radiation resistance r, Q
+static void sweep_antenna(double f0, double r, double q) {
+  for (int i = 0; i < sweep_points; i++) {
+    double f = getFrequency(i), x = r * q * (f / f0 - f0 / f);
+    double nr = r - 50, dr = r + 50, den = dr * dr + x * x;   // (Z - 50) / (Z + 50)
+    measured[0][i][0] = (nr * dr + x * x) / den;
+    measured[0][i][1] = (x * dr - nr * x) / den;
+  }
+  screen_sweep_done();
+}
+static void sweep_constant(double re, double im) {
+  for (int i = 0; i < sweep_points; i++) { measured[0][i][0] = re; measured[0][i][1] = im; }
+  screen_sweep_done();
+}
+
+//------------------------------------------------------------------------------
+// Rendering and PNG output
+//------------------------------------------------------------------------------
+static uint8_t frame[DT_LCD_H][DT_LCD_W][3];
+// More than the H's SCREEN_GFX_MEMORY: a primitive is larger with 64-bit
+// pointers. The H's limit on text is checked in shot().
+static uint8_t gfx_mem[8192];
+_Static_assert(SCREEN_TEXT_ROOM > 0 && SCREEN_TEXT_ROOM <= DT_TEXT_POOL, "SCREEN_TEXT_ROOM");
+static uint16_t strip[DT_LCD_W];
+
+static void flush(int y, int h, const uint16_t *buf) {
+  for (int r = 0; r < h; r++)
+    for (int c = 0; c < DT_LCD_W; c++) {
+      uint16_t v = buf[r * DT_LCD_W + c];
+      v = (uint16_t)((v >> 8) | (v << 8));                     // the LCD's byte order
+      frame[y + r][c][0] = (v >> 11) << 3 | (v >> 13);
+      frame[y + r][c][1] = ((v >> 5) & 63) << 2 | ((v >> 9) & 3);
+      frame[y + r][c][2] = (v & 31) << 3 | ((v >> 2) & 7);
+    }
+}
+
+static uint32_t crc_table[256];
+static uint32_t crc(uint32_t c, const uint8_t *p, size_t n) {
+  if (!crc_table[1])
+    for (uint32_t i = 0; i < 256; i++) { uint32_t k = i; for (int j = 0; j < 8; j++) k = k & 1 ? 0xEDB88320 ^ (k >> 1) : k >> 1; crc_table[i] = k; }
+  c = ~c;
+  while (n--) c = crc_table[(c ^ *p++) & 0xFF] ^ (c >> 8);
+  return ~c;
+}
+static void put32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+static void chunk(FILE *o, const char *type, const uint8_t *d, uint32_t n) {
+  uint8_t h[8]; put32(h, n); memcpy(h + 4, type, 4);
+  fwrite(h, 1, 8, o); if (n) fwrite(d, 1, n, o);
+  uint32_t c = crc(crc(0, h + 4, 4), d, n);
+  uint8_t t[4]; put32(t, c); fwrite(t, 1, 4, o);
+}
+// PNG with uncompressed (stored) deflate blocks: no zlib needed
+static void write_png(const char *path) {
+  enum { ROW = 1 + DT_LCD_W * 3, RAW = ROW * DT_LCD_H };
+  static uint8_t raw[RAW], z[2 + RAW + (RAW / 65535 + 1) * 5 + 4];
+  for (int y = 0; y < DT_LCD_H; y++) { raw[y * ROW] = 0; memcpy(&raw[y * ROW + 1], frame[y], DT_LCD_W * 3); }
+  size_t n = 0, pos = 0;
+  z[n++] = 0x78; z[n++] = 0x01;
+  while (pos < RAW) {
+    uint32_t len = RAW - pos > 65535 ? 65535 : RAW - pos;
+    z[n++] = pos + len == RAW; z[n++] = len; z[n++] = len >> 8; z[n++] = ~len; z[n++] = ~len >> 8;
+    memcpy(&z[n], &raw[pos], len); n += len; pos += len;
+  }
+  uint32_t a = 1, b = 0;
+  for (size_t i = 0; i < RAW; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+  put32(&z[n], b << 16 | a); n += 4;
+  uint8_t ihdr[13]; put32(ihdr, DT_LCD_W); put32(ihdr + 4, DT_LCD_H);
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = ihdr[11] = ihdr[12] = 0;      // 8-bit RGB
+  FILE *o = fopen(path, "wb");
+  if (!o) { perror(path); exit(1); }
+  fwrite("\x89PNG\r\n\x1a\n", 1, 8, o);
+  chunk(o, "IHDR", ihdr, 13); chunk(o, "IDAT", z, (uint32_t)n); chunk(o, "IEND", NULL, 0);
+  fclose(o);
+}
+
+static const char *out_dir = "build/sim";
+static int fails, frames;
+
+// Draw the screen as the H would, save it, and check the display list
+static void shot(const char *name) {
+  dt_gfx_set_memory(gfx_mem, sizeof gfx_mem);
+  screen_build();
+  dt_gfx_render(0, DT_LCD_H, strip, DT_LCD_W, flush);
+  char path[256], why[200];
+  snprintf(path, sizeof path, "%s/%s.png", out_dir, name);
+  write_png(path);
+  int np, npt, ntx; dt_gfx_usage(&np, &npt, &ntx);
+  printf("%-22s prims %3d/%d  points %3d/%d  text %4d/%d  %s\n", name, np, DT_MAX_PRIMS, npt, DT_MAX_POINTS,
+         ntx, SCREEN_TEXT_ROOM, dt_gfx_overflow() ? "OVERFLOW" : "ok");
+  if (dt_gfx_overflow()) fails++;
+  if (ntx > SCREEN_TEXT_ROOM) { printf("  FAIL text: %d bytes, the H has room for %d\n", ntx, SCREEN_TEXT_ROOM); fails++; }
+  if (dt_gfx_text_overlap(why, sizeof why)) { printf("  FAIL text overlap: %s\n", why); fails++; }
+  frames++;
+}
+
+static void ev(uint8_t type, int dir, int steps, int x, int y) {
+  ui_event_t e = {type, (int8_t)dir, (uint8_t)steps, (int16_t)x, (int16_t)y};
+  screen_input(&e);
+}
+
+int main(int argc, char **argv) {
+  if (argc > 1) out_dir = argv[1];
+  mkdir("build", 0755); mkdir(out_dir, 0755);
+
+  shot("00-boot");                                     // no sweep yet
+
+  sweep_antenna(14.06e6, 44, 20);                     // a 20 m dipole, dip in band
+  shot("01-dipole-20m");
+  ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0); ev(UI_EV_STEP, 1, 3, 0, 0);
+  shot("02-marker-jog");
+  ev(UI_EV_TAP, 0, 0, 200, 220);
+  shot("03-marker-tap");
+  ev(UI_EV_HOLD, 0, 0, 0, 0);
+  shot("04-hold-back-to-dip");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("05-push");
+
+  sweep_antenna(13.70e6, 30, 25);                     // resonant below the sweep: high SWR
+  shot("06-dip-below-sweep");
+  sweep_constant(0.999, 0.0);                         // nothing connected: an open
+  shot("07-nothing-connected");
+  sweep_constant(0.01, 0.005);                        // a dummy load: flat and low
+  shot("08-dummy-load");
+
+  sim_cal_status = 0;
+  f_start = 7.0e6 - 90e3; f_stop = 7.3e6 + 90e3;
+  sweep_antenna(7.12e6, 60, 18);                      // 40 m, no calibration
+  shot("09-no-cal-40m");
+
+  ev(UI_EV_STEP, 1, 200, 0, 0);                       // marker to the last point (100)
+  shot("10-marker-at-end");
+
+  f_start = 411e6; f_stop = 459e6; sim_sweep_points = 51;
+  sweep_antenna(445e6, 50, 12);                       // 70 cm, 51 points: the marker
+  shot("11-70cm-51-points");                          // comes back to point 50
+
+  printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
+  return fails != 0;
+}

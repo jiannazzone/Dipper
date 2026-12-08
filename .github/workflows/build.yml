@@ -68,3 +68,16 @@ jobs:
             build/Dipper-H.hex
             build/Dipper-H.elf
           if-no-files-found: error
+
+      - name: Simulator screens
+        id: sim
+        run: make sim
+
+      # Also when make sim fails: the frames show what went wrong
+      - name: Upload simulator screens
+        if: ${{ !cancelled() && steps.sim.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Dipper-screens-${{ github.sha }}
+          path: build/sim/*.png
+          if-no-files-found: error
