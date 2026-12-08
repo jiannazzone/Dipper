@@ -28,24 +28,24 @@
   </section>
 
   <ol class="steps">
-    <li>
+    <li id="step-mode" class="now">
       <h2>Put the H in update mode</h2>
       <p>Switch it off. Hold the jog switch <em>in</em>, switch it on, then let go. The screen stays white:
         that is update mode. Connect it to this computer with USB.</p>
     </li>
-    <li>
+    <li id="step-connect">
       <h2>Connect</h2>
       <p>Choose <strong>DFU in FS Mode</strong> (or <strong>STM32 BOOTLOADER</strong>) in the list that opens.</p>
       <button id="connect">Connect</button>
       <span id="device" class="device">Not connected</span>
     </li>
-    <li>
+    <li id="step-backup">
       <h2>Back up the firmware on it</h2>
       <p>Saves everything on the H (firmware, settings, calibrations) as a .bin file, so you can go back
         to it later by flashing that file from this page. Do this the first time.</p>
       <button id="backup" disabled>Save a backup</button>
     </li>
-    <li>
+    <li id="step-flash">
       <h2>Flash</h2>
       <label class="check"><input type="checkbox" id="erase-all" checked>
         Erase settings and calibrations</label>
@@ -56,9 +56,10 @@
       <div class="progress"><div id="bar"></div></div>
       <p id="phase" class="phase"></p>
     </li>
-    <li>
+    <li id="step-restart">
       <h2>Restart</h2>
-      <p>Switch the H off and on.</p>
+      <p>Switch the H off, <strong>wait about 5 seconds</strong>, then switch it on. Switched straight back
+        on, it may not start.</p>
     </li>
   </ol>
 

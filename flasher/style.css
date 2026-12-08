@@ -27,6 +27,13 @@ a { color: var(--accent); }
 .steps > li::before { content: counter(step); position: absolute; left: 0; top: -.1rem; width: 1.9rem; height: 1.9rem;
   border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; font-weight: 600; font-size: .9rem; }
 .steps p { margin: 0 0 .6rem; }
+/* The step to do now: its number filled in the accent, a bar down its left */
+.steps > li.now::before { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.steps > li.now h2 { color: var(--accent); }
+.steps > li.done::before { content: "\2713"; color: var(--good); border-color: var(--good); }
+.steps > li.restart { background: var(--card); border: 2px solid var(--accent); border-radius: 10px;
+  padding: 1rem 1.1rem 1rem 3.6rem; margin-top: .25rem; }
+.steps > li.restart::before { left: .9rem; top: .95rem; }
 
 button { font: inherit; font-weight: 600; padding: .55rem 1.2rem; border-radius: 8px; border: 1.5px solid var(--accent);
   background: transparent; color: var(--accent); cursor: pointer; }

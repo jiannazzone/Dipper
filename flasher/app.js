@@ -23,6 +23,18 @@ function refresh() {
   ui.flashBtn.disabled = busy || !dfu || !image;
   ui.file.disabled = busy;
 }
+// The step to do now: highlighted, the ones before it ticked off
+const STEPS = ['step-mode', 'step-connect', 'step-backup', 'step-flash', 'step-restart'];
+function stepNow(id) {
+  const at = STEPS.indexOf(id);
+  STEPS.forEach((s, i) => {
+    const li = $(s);
+    li.classList.toggle('done', i < at);
+    li.classList.toggle('now', i === at);
+    li.classList.toggle('restart', id === 'step-restart' && i === at);
+  });
+}
+
 function disconnected() {
   dfu = null;
   ui.device.textContent = 'Not connected';
@@ -92,6 +104,7 @@ ui.connect.addEventListener('click', async () => {
     ui.device.textContent = 'NanoVNA-H in update mode (STM32F072, 128 KB)';
     ui.device.className = 'device ok';
     status('Connected. Save a backup, then flash.');
+    stepNow('step-backup');
   } catch (e) {
     if (e.name === 'NotFoundError') status('No device chosen.');
     else { status(e.message, 'bad'); log('Connect: ' + e.message); }
@@ -112,6 +125,7 @@ ui.backup.addEventListener('click', async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     ui.phase.textContent = 'Backup saved';
     status(`Saved ${name}. To go back to it later, flash it from this page with "Use a .bin file".`, 'good');
+    stepNow('step-flash');
     log('Backup: saved ' + name);
   } catch (e) {
     ui.phase.textContent = 'Backup failed';
@@ -133,8 +147,10 @@ ui.flashBtn.addEventListener('click', async () => {
     });
     ui.phase.textContent = 'Done';
     status(`Flashed and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s. ` +
-           'Switch the NanoVNA-H off and on to start Dipper.', 'good');
+           'Now switch the H off, wait about 5 seconds, and switch it on to start Dipper.', 'good');
     log('Done');
+    stepNow('step-restart');
+    $('step-restart').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) {
     ui.phase.textContent = 'Failed';
     status(e.message + ' Put the H back in update mode and try again: it will not start until a flash completes.', 'bad');
