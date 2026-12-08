@@ -211,7 +211,10 @@ int main(int argc, char **argv) {
   sim_cals[n_sim_cals].a = 1500000; sim_cals[n_sim_cals++].z = 30000000;
 
   set_band("20m");
-  shot("00-boot");                                     // no sweep yet
+  shot("00-boot-band-menu");                           // power up: the band menu
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // HF
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                          // 20m, the band last swept
+  shot("00b-boot-20m-sweeping");                       // no sweep yet
 
   sweep_antenna(14.12e6, 44, 20);                     // a 20 m dipole, dip in band
   shot("01-dipole-20m");
