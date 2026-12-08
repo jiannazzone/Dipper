@@ -1,5 +1,7 @@
 # Dipper roadmap
 
+Each stage has a [milestone](https://github.com/jiannazzone/Dipper/milestones) with its issues.
+
 Target: the 2.8" NanoVNA-H (STM32F072: 128 KB flash, 16 KB RAM, 240 x 320
 LCD). Starting point: NanoVNA-D `master` (1.2.52, commit 794c04b), which builds
 for the H at 93.6 KB of the 96 KB code area.
@@ -19,7 +21,7 @@ header pins.
 Done when it builds, sweeps over USB, and reports how much flash and RAM is
 free.
 
-**Status: built, not yet tested on hardware.**
+**Status: built, not yet tested on hardware ([#1](https://github.com/jiannazzone/Dipper/issues/1)).** Follow-ups: [#2](https://github.com/jiannazzone/Dipper/issues/2), [#3](https://github.com/jiannazzone/Dipper/issues/3), [#4](https://github.com/jiannazzone/Dipper/issues/4), [#5](https://github.com/jiannazzone/Dipper/issues/5), [#6](https://github.com/jiannazzone/Dipper/issues/6).
 
 |                      | NanoVNA-D 1.2.52 | Stage 1 |
 | -------------------- | ---------------: | ------: |
@@ -41,7 +43,7 @@ Notes for stage 2:
 - Each sweep point still spends port 2's measure time (`__SWEEP_CH1_DWELL__`
   in `nanovna.h`). NanoVNA-D never swept one channel alone because of
   glitches around 400-500 MHz. Turning it off halves sweep time; try it on
-  hardware.
+  hardware ([#2](https://github.com/jiannazzone/Dipper/issues/2)).
 - Settings saved by NanoVNA-D are ignored (new magic values): touch
   calibration and the generator chip (`generator` command) must be set again.
 - `ui.c` is the input layer (jog, touch, touch calibration, DFU) plus a
@@ -53,37 +55,40 @@ Notes for stage 2:
 From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):
 
 - `dt_gfx.c`: the display list drawn in strips (fits in 16 KB RAM) with
-  anti-aliased text, scaled to 240 x 320.
-- `dt_fonts.c` and `tools/dtfont.py`: Atkinson Hyperlegible (OFL).
-- The jog and touch input layer, including hold-to-repeat.
+  anti-aliased text, scaled to 240 x 320 ([#7](https://github.com/jiannazzone/Dipper/issues/7)).
+- `dt_fonts.c` and `tools/dtfont.py`: Atkinson Hyperlegible (OFL) ([#8](https://github.com/jiannazzone/Dipper/issues/8)).
+- The jog and touch input layer, including hold-to-repeat ([#9](https://github.com/jiannazzone/Dipper/issues/9)).
 - `dt_cal_sd.c`: calibration slots on the SD card, with an index and the last
-  one saved in flash.
+  one saved in flash ([#10](https://github.com/jiannazzone/Dipper/issues/10)).
 - The H fixes: screen the right way up, the generator chip setting, no DFU
-  entry from firmware (it hangs the H; use the jog at power-on).
-- The PC simulator (`tools/sim`), so screens can be checked without the device.
+  entry from firmware (it hangs the H; use the jog at power-on) ([#11](https://github.com/jiannazzone/Dipper/issues/11)).
+- The PC simulator (`tools/sim`), so screens can be checked without the device
+  ([#12](https://github.com/jiannazzone/Dipper/issues/12)).
 
 ## 3. The analyzer
 
 - **Main screen:** SWR curve across the band, with the dip marked; SWR,
   frequency, R + jX, 2:1 bandwidth and return loss in large type. Jog moves a
-  marker; tap the curve to put it there.
+  marker; tap the curve to put it there ([#13](https://github.com/jiannazzone/Dipper/issues/13)).
 - **Band picker:** big tiles. Group first (HF, VHF, UHF, Other), then the
   band. Ham bands 160m to 23cm, plus CB, Marine, MURS, GMRS / FRS, Airband,
-  LoRa.
-- **Custom range:** start / stop, for anything not in the list.
+  LoRa ([#14](https://github.com/jiannazzone/Dipper/issues/14)).
+- **Custom range:** start / stop, for anything not in the list ([#15](https://github.com/jiannazzone/Dipper/issues/15)).
 - **Calibration wizard:** arrow at PORT 1, then OPEN, SHORT, LOAD, with
-  wrong-part detection. Saved per range on the SD card.
-- **All-HF scan:** best SWR and frequency in each band, for multiband antennas.
-- **Settings:** theme, touch calibration, generator chip, 50 / 75 Ω.
+  wrong-part detection. Saved per range on the SD card ([#16](https://github.com/jiannazzone/Dipper/issues/16)).
+- **All-HF scan:** best SWR and frequency in each band, for multiband antennas
+  ([#17](https://github.com/jiannazzone/Dipper/issues/17)).
+- **Settings:** theme, touch calibration, generator chip, 50 / 75 Ω ([#18](https://github.com/jiannazzone/Dipper/issues/18)).
 - **First boot:** with no saved Dipper config (fresh install, or config
   reset), go straight to touch calibration. A jog press skips it and keeps
   the default. Check the result with a "tap here" target, redo it if the tap
   lands far off, and save the config as soon as it is done so it only runs
   once. Offer the generator chip choice on the same pass, with "not sure:
-  keep the default".
-- Powers up sweeping the last band used.
+  keep the default" ([#20](https://github.com/jiannazzone/Dipper/issues/20)).
+- Powers up sweeping the last band used ([#19](https://github.com/jiannazzone/Dipper/issues/19)).
 
 ## 4. Release
 
-- Web flasher on GitHub Pages, like DipStick-H's.
-- Screenshots from the simulator, a short manual.
+- Web flasher on GitHub Pages, like DipStick-H's ([#21](https://github.com/jiannazzone/Dipper/issues/21)).
+- Screenshots from the simulator, a short manual ([#22](https://github.com/jiannazzone/Dipper/issues/22)).
+- Decide how Dipper reports its version ([#23](https://github.com/jiannazzone/Dipper/issues/23)).
