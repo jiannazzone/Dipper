@@ -24,7 +24,6 @@
 #include <string.h>
 
 _Static_assert(sizeof(config_t)     <= SAVE_CONFIG_SIZE,      "config_t does not fit in SAVE_CONFIG_SIZE");
-_Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "properties_t does not fit in SAVE_PROP_CONFIG_SIZE");
 
 uint16_t lastsaveid = 0;
 
@@ -58,13 +57,12 @@ int config_recall(void) {
   return 0;
 }
 
-// Calibration slots: on the SD card, with an index and the last one saved in flash
-#include "cal_sd.c"
+// Calibration slots, compact, in flash
+#include "cal_store.c"
 
 void clear_all_config_prop_data(void) {
   lastsaveid = NO_SAVE_SLOT;
-  // unlock and erase flash pages (config, calibration index and copy; the
-  // files on the card stay, but without the index they are not loaded)
+  // unlock and erase flash pages (calibration slots and config)
   flash_erase_pages(SAVE_PROP_CONFIG_ADDR, SAVE_FULL_AREA_SIZE);
 }
 

@@ -249,7 +249,7 @@ TAGS: Makefile
 HOSTCC ?= cc
 test:
 	@mkdir -p build/host
-	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_sd_test tools/sim/cal_sd_test.c
-	build/host/cal_sd_test
+	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_store_test tools/sim/cal_store_test.c -lm
+	build/host/cal_store_test
 
 .PHONY: test

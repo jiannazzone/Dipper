@@ -58,5 +58,5 @@ Run the same check locally after a build:
 make 2>&1 | tee build.log && tools/ci-check.sh build.log
 ```
 
-`make test` builds and runs the host tests (calibration slots on the SD card)
+`make test` builds and runs the host tests (calibration slots in flash)
 with the computer's own C compiler; CI runs them too.

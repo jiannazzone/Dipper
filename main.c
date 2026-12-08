@@ -627,44 +627,28 @@ void update_backup_data(void) {
   set_backup_data32(4, config._vna_mode);
 }
 
-// The calibration slot to start with. load_settings() runs before the SD card
-// is up, so only the flash copy (the last slot saved) can load then; a slot on
-// the card is loaded by load_boot_slot() once the card is.
-static int  boot_slot = -1;
-static bool boot_from_backup;           // then the sweep comes from the backup registers
-
-static void restore_backup_sweep(void) {
-  backup_0 bk = {.v = get_backup_data32(0)};
-  sweep_points = bk.points;             // Restore settings depend from calibration data
-  frequency0 = get_backup_data32(1);
-  frequency1 = get_backup_data32(2);
-  var_freq   = get_backup_data32(3);
-}
-
 static void load_settings(void) {
   load_default_properties();                                     // Load default settings
-  boot_slot = caldata_last_saved();                              // the flash copy: no card needed
+  int slot = caldata_last_saved();                               // the calibration saved last
+  bool from_backup = false;
   if (config_recall() == 0 && VNA_MODE(VNA_MODE_BACKUP)) {       // Config loaded ok and need restore backup if enabled
     backup_0 bk = {.v = get_backup_data32(0)};
     if (bk.v != 0) {                                             // if backup data valid
-      if (bk.id < SAVEAREA_MAX) boot_slot = bk.id;               // the slot in use at power off
-      boot_from_backup = true;
+      if (bk.id < SAVEAREA_MAX) slot = bk.id;                    // the slot in use at power off
+      from_backup = true;
       // Here need restore settings not depend from cal data
       config._brightness = bk.brightness;
       config._vna_mode   = get_backup_data32(4) | (1<<VNA_MODE_BACKUP); // refresh backup settings
       set_bandwidth(bk.bw);
     }
   }
-  if (boot_slot >= 0 && caldata_recall(boot_slot) == 0 && boot_from_backup)
-    restore_backup_sweep();
-  update_frequencies();
-}
-
-// The card is up: load the boot slot if it is on the card only
-static void load_boot_slot(void) {
-  if (boot_slot < 0 || lastsaveid != NO_SAVE_SLOT) return;
-  if (caldata_recall(boot_slot) != 0) return;
-  if (boot_from_backup) restore_backup_sweep();
+  if (slot >= 0 && caldata_recall(slot) == 0 && from_backup) {
+    backup_0 bk = {.v = get_backup_data32(0)};
+    sweep_points = bk.points;                                    // Restore settings depend from calibration data
+    frequency0 = get_backup_data32(1);
+    frequency1 = get_backup_data32(2);
+    var_freq   = get_backup_data32(3);
+  }
   update_frequencies();
 }
 #else
@@ -674,7 +658,6 @@ static void load_settings(void) {
   int id = caldata_last_saved();
   if (id >= 0) load_properties(id);
 }
-static void load_boot_slot(void) {}
 #endif
 
 int load_properties(uint32_t id) {
@@ -2277,8 +2260,6 @@ int main(void)
  */
 #ifdef __USE_SD_CARD__
   disk_initialize(0);
-  caldata_sd_enable();          // calibration slots may use the card from here
-  load_boot_slot();             // the slot load_settings() could not load without it
 #endif
 
 /*

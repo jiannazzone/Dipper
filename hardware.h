@@ -169,27 +169,25 @@ void initI2S(void *buffer, uint16_t count);
 
 #define FLASH_PAGESIZE 0x800
 
-// Calibration slots are files on the SD card (DIPPER/SLOTnn.CAL, see cal_sd.c):
-// one per band in the band picker, plus spare. Flash keeps an index of them
-// (one page) and a copy of the last one saved, so that one works with no card.
-#define SAVEAREA_MAX 31
+// Calibration slots in flash, compact (see cal_store.c): one per band in the
+// band picker (24), All-HF, and 2 for custom ranges. A slot keeps the error
+// terms at CAL_STORE_POINTS points as half floats: 660 bytes, 3 to a page.
+#define SAVEAREA_MAX            27
+#define CAL_STORE_POINTS        51
+#define CAL_SLOTS_PER_PAGE      3
+#define SAVE_CAL_SIZE           (((SAVEAREA_MAX + CAL_SLOTS_PER_PAGE - 1) / CAL_SLOTS_PER_PAGE) * FLASH_PAGESIZE)
 
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800
-// The flash copy of a calibration: properties_t, aligned by FLASH_PAGESIZE
-#define SAVE_PROP_CONFIG_SIZE   0x00001000
-// The calibration index
-#define CAL_INDEX_SIZE          FLASH_PAGESIZE
 
-// Save area at the end of flash: copy, index, config. Must match flash7 in
-// STM32F072xB.ld: 128k - 4k copy - 2k index - 2k config = 120k of code.
-#define SAVE_FULL_AREA_SIZE     (SAVE_PROP_CONFIG_SIZE + CAL_INDEX_SIZE + SAVE_CONFIG_SIZE)
+// Save area at the end of flash: calibration slots, then config. Must match
+// flash7 in STM32F072xB.ld: 128k - 18k slots - 2k config = 108k of code.
+#define SAVE_FULL_AREA_SIZE     (SAVE_CAL_SIZE + SAVE_CONFIG_SIZE)
 // Config at end minus config size
 #define SAVE_CONFIG_ADDR        (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_CONFIG_SIZE)
-// Start of the save area
+// Start of the save area: the calibration slots
 #define SAVE_PROP_CONFIG_ADDR   (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_FULL_AREA_SIZE)
-#define CAL_COPY_ADDR           SAVE_PROP_CONFIG_ADDR
-#define CAL_INDEX_ADDR          (SAVE_PROP_CONFIG_ADDR + SAVE_PROP_CONFIG_SIZE)
+#define CAL_AREA_ADDR           SAVE_PROP_CONFIG_ADDR
 
 // Erase settings on page
 void flash_erase_pages(uint32_t page_address, uint32_t size);

@@ -19,14 +19,14 @@
  */
 MEMORY
 {
-    flash0  : org = 0x08000000, len = 120k
+    flash0  : org = 0x08000000, len = 108k
     flash1  : org = 0x00000000, len = 0
     flash2  : org = 0x00000000, len = 0
     flash3  : org = 0x00000000, len = 0
     flash4  : org = 0x00000000, len = 0
     flash5  : org = 0x00000000, len = 0
     flash6  : org = 0x00000000, len = 0
-    flash7  : org = 0x0801E000, len = 8k   /* calibration copy 4k + index 2k + config 2k, see hardware.h */
+    flash7  : org = 0x0801B000, len = 20k  /* 27 calibration slots 18k + config 2k, see hardware.h */
     ram0    : org = 0x20000000, len = 16k
     ram1    : org = 0x00000000, len = 0
     ram2    : org = 0x00000000, len = 0
