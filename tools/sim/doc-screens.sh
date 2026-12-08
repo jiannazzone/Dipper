@@ -9,7 +9,6 @@ python3 - <<'PY'
 from PIL import Image
 frames = """
 90-first-boot-welcome        first-boot-welcome
-95-generator-chip            first-boot-chip
 96-generator-check-si5351    first-boot-chip-check
 97-first-boot-calibrate-offer first-boot-calibrate
 60-menu                      menu
