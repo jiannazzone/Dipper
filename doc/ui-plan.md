@@ -170,10 +170,15 @@ covers the menu and the main screen: the dip, the marker and the keys.
 
 ### First boot ([#20](https://github.com/jiannazzone/Dipper/issues/20))
 
-No saved Dipper config: touch calibration (two corner targets, then a check
-target), skippable with a jog push; then the generator chip, with "Not sure?
-Keep the default" (or detected, see Decisions); then the menu. The
-config is saved straight away.
+No saved Dipper config: a welcome page (tap anywhere to start, or push the
+jog to skip), touch calibration (two corner targets, drawn in portrait like
+every other screen), then a check target; a tap more than 20 px off offers to
+line it up again. A jog push skips at any point and keeps the screen's
+default. Then the generator chip: Si5351, MS5351, SWC5351, with the hint "Most
+H units sold in recent years have the MS5351. Not sure? Keep MS5351." (MS5351
+highlighted) and "If 2 m and higher bands read oddly, try another in
+Settings": the chips' frequency plans part above about 120 MHz. Then the
+menu. The config is saved after the touch check and after the chip.
 
 ## Visual system
 
@@ -266,9 +271,10 @@ these can come back later as a Menu item if people ask.
 
 ### Still open
 
-- **Default generator chip.** DipStick-H's README says most new H units have
-  the MS5351. If so, "keep the default" should mean MS5351, not Si5351.
-  Check on new units before stage 3.
+- **Default generator chip.** Now MS5351, the first-boot highlight and the
+  config default, going by DipStick-H's README (most new H units have it).
+  Detecting the chip would replace the hint: still needs register reads from
+  boards with each chip (#11).
 
 ## Issues
 

@@ -72,7 +72,8 @@ static const theme_t *th = &themes[0];    // the theme in use, set by screen_bui
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
-enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT };
+enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN, SCR_SETTINGS, SCR_ABOUT,
+       SCR_WELCOME, SCR_TOUCH_CHECK, SCR_CHIP };
 static uint8_t screen = SCR_MENU;        // the screen on show: power up into the menu, the root
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -378,6 +379,11 @@ static void title_bar(const char *title) {
   dt_text(40, 7, &dt_font_bold, C_FG, DT_LEFT, title);
 }
 static bool title_back_hit(const ui_event_t *e) { return e->y < TITLE_H && e->x < 48; }
+// Title bar with no way back (first boot)
+static void title_plain(const char *title) {
+  dt_rect(0, 0, DT_W, TITLE_H, C_PANEL);
+  dt_text(12, 7, &dt_font_bold, C_FG, DT_LEFT, title);
+}
 
 static void tile(int x, int y, int w, int h, bool focused) {
   dt_rect(x, y, w, h, C_KEY);
@@ -964,6 +970,127 @@ static void about_input(const ui_event_t *e) {
 }
 
 //*******************************************************************************
+// First boot (#20): no saved config. Touch calibration (skippable with the
+// jog), a check target, then the generator chip; saved, then the menu.
+//*******************************************************************************
+#define CHECK_X  120                     // the check target
+#define CHECK_Y  200
+#define CHECK_OK  20                     // a tap this close (pixels) is right
+static int touch_target = -1;            // touch calibration's target on show, -1 none
+static int check_miss = -1;              // pixels the check tap missed by, -1 not tapped yet
+
+void screen_touch_target(int n) { touch_target = n; }
+
+static void crosshair(int x, int y, dt_color_t c) {
+  dt_hline(x - 12, y, 25, 1, c);
+  dt_vline(x, y - 12, 25, 1, c);
+  dt_circle(x * 16, y * 16, 8 * 16, 2, c);
+}
+
+// Touch calibration's targets (ui.c drives it)
+static void touch_target_build(void) {
+  dt_gfx_begin(C_BG);
+  int x = touch_target == 0 ? DT_W - 1 - TOUCH_CAL_OFFSET : TOUCH_CAL_OFFSET;
+  int y = touch_target == 0 ? TOUCH_CAL_OFFSET : DT_H - 1 - TOUCH_CAL_OFFSET;
+  crosshair(x, y, C_ACCENT);
+  dt_text(DT_W / 2, 120, &dt_font_head, C_FG, DT_CENTER, "Tap the target");
+  dt_text(DT_W / 2, 144, &dt_font_small, C_DIM, DT_CENTER, touch_target == 0 ? "1 of 2, top right" : "2 of 2, bottom left");
+  dt_text(DT_W / 2, 180, &dt_font_small, C_DIM, DT_CENTER, "Push the jog to skip");
+}
+
+static void welcome_build(void) {
+  dt_gfx_begin(C_BG);
+  title_plain("Welcome to Dipper");
+  int y = text_wrap(14, 56, DT_W - 28, &dt_font_body, C_FG, 18,
+                    "First, line up the touch screen: tap two targets as they appear, then one more to check.");
+  y = text_wrap(14, y + 16, DT_W - 28, &dt_font_head, C_ACCENT, 22, "Tap anywhere to start.");
+  text_wrap(14, y + 10, DT_W - 28, &dt_font_small, C_DIM, 15, "Push the jog to skip it and keep the screen's default.");
+}
+
+static void run_touch_cal(void) {
+  check_miss = -1;
+  if (ui_touch_cal_exec()) { config_save(); go(SCR_TOUCH_CHECK, 0); }
+  else go(SCR_CHIP, 1);
+}
+
+static void welcome_input(const ui_event_t *e) {
+  if (e->type == UI_EV_TAP) run_touch_cal();
+  else if (e->type == UI_EV_PUSH) go(SCR_CHIP, 1);
+}
+
+static void touch_check_build(void) {
+  char s[48];
+  dt_gfx_begin(C_BG);
+  title_plain("Check the touch screen");
+  crosshair(CHECK_X, CHECK_Y, C_ACCENT);
+  if (check_miss < 0) {
+    dt_text(DT_W / 2, 60, &dt_font_head, C_FG, DT_CENTER, "Tap the target");
+    dt_text(DT_W / 2, 86, &dt_font_small, C_DIM, DT_CENTER, "Push the jog to keep it as it is");
+  } else {
+    plot_printf(s, sizeof s, "That was %d px off", check_miss);
+    dt_text(DT_W / 2, 52, &dt_font_head, C_OK, DT_CENTER, dt_strdup(s));
+    dt_text(DT_W / 2, 78, &dt_font_body, C_FG, DT_CENTER, "Tap anywhere to line it up again,");
+    dt_text(DT_W / 2, 96, &dt_font_body, C_FG, DT_CENTER, "or push the jog to keep it.");
+  }
+}
+
+static void touch_check_input(const ui_event_t *e) {
+  if (e->type == UI_EV_PUSH) { go(SCR_CHIP, 1); return; }
+  if (e->type != UI_EV_TAP) return;
+  if (check_miss >= 0) { run_touch_cal(); return; }  // missed: calibrate again
+  int dx = e->x - CHECK_X, dy = e->y - CHECK_Y, d2 = dx * dx + dy * dy;
+  if (d2 <= CHECK_OK * CHECK_OK) { go(SCR_CHIP, 1); return; }
+  int d = 0;
+  while ((d + 1) * (d + 1) <= d2) d++;               // whole pixels
+  check_miss = d;
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+// Generator chip: no reliable way to read it yet (#11), so a hint instead
+#define CHIP_Y     104
+#define CHIP_ROW_H  44                  // rows at least 44 px (doc/ui-plan.md)
+static void chip_build(void) {
+  dt_gfx_begin(C_BG);
+  title_plain("Generator chip");
+  int y = text_wrap(14, 42, DT_W - 28, &dt_font_body, C_FG, 17, "Which oscillator chip is in this H?");
+  text_wrap(14, y + 4, DT_W - 28, &dt_font_small, C_DIM, 15,
+            "Most H units sold in recent years have the MS5351. Not sure? Keep MS5351.");
+  for (int r = 0; r < 3; r++) {
+    int ry = CHIP_Y + r * CHIP_ROW_H;
+    if (r == focus) { dt_rect(0, ry, DT_W, CHIP_ROW_H, C_SEL); dt_rect(0, ry, 3, CHIP_ROW_H, C_ACCENT); }
+    dt_text(14, ry + 9, &dt_font_head, C_FG, DT_LEFT, gen_name[r]);
+    if (r == 1) dt_text(DT_W - 12, ry + 12, &dt_font_small, C_GOOD, DT_RIGHT, "most new units");
+    dt_hline(0, ry + CHIP_ROW_H - 1, DT_W, 1, C_PANEL);
+  }
+  text_wrap(14, CHIP_Y + 3 * CHIP_ROW_H + 10, DT_W - 28, &dt_font_small, C_DIM, 15,
+            "If 2 m and higher bands read oddly, try another in Settings.");
+}
+
+static void chip_choose(int r) {
+  config._band_mode = r;
+  si5351_set_band_mode(r);
+  config_save();
+  go(SCR_MENU, MENU_SWR);
+}
+
+static void chip_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, 3); break;
+    case UI_EV_PUSH: chip_choose(focus); return;
+    case UI_EV_TAP:
+      if (e->y >= CHIP_Y && e->y < CHIP_Y + 3 * CHIP_ROW_H) chip_choose((e->y - CHIP_Y) / CHIP_ROW_H);
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+void screen_init(bool first_boot) {
+  if (first_boot) go(SCR_WELCOME, 0);
+  else go(SCR_MENU, MENU_SWR);
+}
+
+//*******************************************************************************
 // The screen on show
 //*******************************************************************************
 // Show screen scr with tile f highlighted (bands: -1 for the band on show)
@@ -981,6 +1108,7 @@ static void go(uint8_t scr, int f) {
 
 void screen_build(void) {
   th = &themes[UI_THEME() < 3 ? UI_THEME() : 0];
+  if (touch_target >= 0) { touch_target_build(); return; }
   switch (screen) {
     case SCR_GROUPS: groups_build(); break;
     case SCR_BANDS:  bands_build(); break;
@@ -990,6 +1118,9 @@ void screen_build(void) {
     case SCR_SCAN:   scan_build(); break;
     case SCR_SETTINGS: settings_build(); break;
     case SCR_ABOUT:  about_build(); break;
+    case SCR_WELCOME: welcome_build(); break;
+    case SCR_TOUCH_CHECK: touch_check_build(); break;
+    case SCR_CHIP:   chip_build(); break;
     default:         main_build(); break;
   }
 }
@@ -1003,6 +1134,9 @@ void screen_input(const ui_event_t *e) {
     case SCR_SCAN:   scan_input(e); break;
     case SCR_SETTINGS: settings_input(e); break;
     case SCR_ABOUT:  about_input(e); break;
+    case SCR_WELCOME: welcome_input(e); break;
+    case SCR_TOUCH_CHECK: touch_check_input(e); break;
+    case SCR_CHIP:   chip_input(e); break;
     default:         main_input(e); break;
   }
 }

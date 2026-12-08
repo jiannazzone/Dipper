@@ -738,7 +738,7 @@ uint16_t ui_take_redraw(uint16_t mask);
 
 void handle_touch_interrupt(void);
 
-void ui_touch_cal_exec(void);
+bool ui_touch_cal_exec(void);   // false if skipped with the jog
 void ui_touch_draw_test(void);
 
 // Jog switch events

@@ -40,7 +40,19 @@ sim_config_t config;
 static int config_saves, touch_cals;
 int  config_save(void) { config_saves++; return 0; }
 void si5351_set_band_mode(uint16_t t) { (void)t; }
-void ui_touch_cal_exec(void) { touch_cals++; }
+static void shot(const char *name);
+static const char *touch_shots[2];       // draw touch calibration's targets as these frames
+static bool touch_skip;                  // the jog pushed at the first target
+bool ui_touch_cal_exec(void) {
+  touch_cals++;
+  for (int n = 0; n < 2; n++) {
+    screen_touch_target(n);
+    if (touch_shots[n]) shot(touch_shots[n]);
+    if (touch_skip) break;
+  }
+  screen_touch_target(-1);
+  return !touch_skip;
+}
 
 // Calibrations saved in the simulated flash: 20 m, 2 m, 70 cm, GMRS / FRS
 // (each over its band's sweep) and "All HF", 1.5 to 30 MHz
@@ -441,6 +453,29 @@ int main(int argc, char **argv) {
   shot("89-main-75-ohm");
   if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
   config._ui_flags = 0;
+
+  // First boot: welcome, touch calibration, a missed check, again, the chip
+  screen_init(true);
+  shot("90-first-boot-welcome");
+  touch_shots[0] = "91-touch-target-1"; touch_shots[1] = "92-touch-target-2";
+  ev(UI_EV_TAP, 0, 0, 30, 30);                        // anywhere: start
+  touch_shots[0] = touch_shots[1] = NULL;
+  shot("93-touch-check");
+  ev(UI_EV_TAP, 0, 0, 160, 240);                      // 56 px off
+  shot("94-touch-check-missed");
+  ev(UI_EV_TAP, 0, 0, 10, 10);                        // calibrate again
+  ev(UI_EV_TAP, 0, 0, 125, 196);                      // on target
+  shot("95-generator-chip");                          // MS5351 highlighted
+  ev(UI_EV_STEP, -1, 1, 0, 0);
+  shot("96-generator-chip-si5351");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // Si5351: saved, the menu
+  shot("97-first-boot-done-menu");
+  if (config._band_mode != 0) { printf("  FAIL generator chip not set\n"); fails++; }
+  // Skipped with the jog at the first target: straight to the chip
+  screen_init(true); touch_skip = true;
+  ev(UI_EV_TAP, 0, 0, 30, 30);
+  touch_skip = false;
+  shot("98-first-boot-skipped-touch");
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

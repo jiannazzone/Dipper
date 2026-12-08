@@ -34,5 +34,11 @@ void screen_build(void);
 void screen_input(const ui_event_t *e);
 // measured[] holds a finished sweep
 bool screen_sweep_done(void);   // true if the screen on show draws the sweep
+// At start-up: first_boot when there was no saved config (first boot, #20)
+void screen_init(bool first_boot);
+// Touch calibration (ui.c) draws its targets through the screens: target n
+// (0 top right, 1 bottom left, TOUCH_CAL_OFFSET in from the corner), -1 done
+#define TOUCH_CAL_OFFSET 16
+void screen_touch_target(int n);
 // Draw the screen on show now, before a long job (ui.c; the simulator's own)
 void ui_draw_now(void);

@@ -49,7 +49,7 @@ extern sim_config_t config;
 #define VNA_MODE_JOG_REVERSE 6
 int  config_save(void);
 void si5351_set_band_mode(uint16_t t);
-void ui_touch_cal_exec(void);
+bool ui_touch_cal_exec(void);
 
 // Firmware helpers
 #define plot_printf snprintf
