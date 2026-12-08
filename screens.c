@@ -1197,7 +1197,7 @@ static const char *const help_title[HELP_TOPICS] = {
   "The SWR screen", "The menu", "Picking a band", "Calibrating", "All-HF scan", "Settings"};
 static const char *const help_text[HELP_TOPICS] = {
   // HELP_MAIN
-  "Big number: SWR at the point of best resonance\n\n"
+  "Big number: SWR at the point of best match\n\n"
   "GOOD to 1.5 " DT_S_MIDDOT " OK to 2 " DT_S_MIDDOT " HIGH to 3\n\n"
   "Jog or tap the chart: move the marker\n\n"
   "Push: marker back to the dip\n\n"
