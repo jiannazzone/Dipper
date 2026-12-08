@@ -140,7 +140,15 @@ loss. For tuners, whips and matching networks. Starts at the band centre.
 ### All-HF scan ([#17](https://github.com/jiannazzone/Dipper/issues/17))
 
 Sweeps each HF band in turn, one row per band: name, a bar, best SWR and its
-frequency, coloured and worded by quality. Tap a row to open that band.
+frequency, coloured and worded by quality. Each band gets its own calibration,
+else All HF's; a band with neither is starred, with a note on how to make the
+All HF one. Tap a row (or jog and push) to open that band; STOP, SCAN AGAIN.
+Afterwards the range swept before comes back.
+
+### Menu
+
+Opened by MENU or a jog push on the main screen: Band, Calibrate, All-HF scan,
+Calibrate All HF; Tune, Settings and Help join it as they are built.
 
 ### Settings ([#18](https://github.com/jiannazzone/Dipper/issues/18))
 
@@ -215,8 +223,9 @@ these can come back later as a Menu item if people ask.
    433 / 868 / 915). MURS and GMRS / FRS are US-only and stay in Other; PMR446
    could join them for Europe.
 2. **Both kinds of HF calibration.** Each band can have its own calibration
-   (for tuning), and there is one "All HF" calibration (1.5 to 30 MHz). All-HF
-   scan uses it, and so does any HF band without its own, shown as CAL ~.
+   (for tuning), and there is one "All HF" calibration (1.5 to 31 MHz, so it
+   covers 10 m's sweep to 30.2 MHz), started from Menu, Calibrate All HF. Any
+   HF band without its own uses it, shown as CAL ~, and so does All-HF scan.
    Every calibration lives in flash, no card needed: a slot keeps the error
    terms at 51 points as half floats (660 B), 27 slots in 18 KB (#10). For an
    SWR 1.5 load that reads within 0.0003 of the full 101-point calibration.

@@ -109,6 +109,19 @@ static void sweep_antenna(double f0, double r, double q) {
   }
   screen_sweep_done();
 }
+// An end-fed half wave for 40 m: dips near 7.1 MHz and its harmonics, each a
+// little high in frequency, as a real one runs; high SWR between them
+static void sweep_efhw(void) {
+  for (int i = 0; i < sweep_points; i++) {
+    double f = getFrequency(i);
+    int k = (int)(f / 7.1e6 + 0.5); if (k < 1) k = 1;
+    double f0 = 7.1e6 * k * (1 + 0.004 * (k - 1)), r = 45 + 8 * k, q = 12;
+    double x = r * q * (f / f0 - f0 / f), nr = r - 50, dr = r + 50, den = dr * dr + x * x;
+    measured[0][i][0] = (nr * dr + x * x) / den;
+    measured[0][i][1] = (x * dr - nr * x) / den;
+  }
+  screen_sweep_done();
+}
 static void sweep_constant(double re, double im) {
   for (int i = 0; i < sweep_points; i++) { measured[0][i][0] = re; measured[0][i][1] = im; }
   screen_sweep_done();
@@ -208,7 +221,7 @@ int main(int argc, char **argv) {
   mkdir("build", 0755); mkdir(out_dir, 0755);
 
   sim_cal_band("20m"); sim_cal_band("2m"); sim_cal_band("70cm"); sim_cal_band("GMRS/FRS");
-  sim_cals[n_sim_cals].a = 1500000; sim_cals[n_sim_cals++].z = 30000000;
+  sim_cals[n_sim_cals].a = ALL_HF_START; sim_cals[n_sim_cals++].z = ALL_HF_STOP;
 
   set_band("20m");
   shot("00-boot-band-menu");                           // power up: the band menu
@@ -339,6 +352,41 @@ int main(int argc, char **argv) {
   ev(UI_EV_HOLD, 0, 0, 0, 0);
   sweep_antenna(7.12e6, 60, 18);
   shot("52-cal-cancelled-40m");
+
+  // Menu and All-HF scan, with a 40 m end-fed half wave
+  set_band("20m"); sweep_efhw();
+  ev(UI_EV_TAP, 0, 0, 200, 300);                      // MENU
+  shot("60-menu");
+  ev(UI_EV_STEP, 1, 2, 0, 0);
+  shot("61-menu-jog-scan");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // All-HF scan: sweeping 160m
+  shot("62-scan-start");
+  for (int k = 0; k < 4; k++) sweep_efhw();
+  shot("63-scan-half");                               // 160m to 30m in, 20m sweeping
+  for (int k = 0; k < 6; k++) sweep_efhw();
+  shot("64-scan-done");                               // back on 20m's range
+  ev(UI_EV_STEP, 1, 7, 0, 0);                         // from SCAN AGAIN to 15m
+  shot("65-scan-jog-15m");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // open 15m
+  sweep_efhw();
+  shot("66-main-15m-from-scan");
+
+  // Without the All HF calibration: bands with none of their own are starred
+  for (int i = 0; i < n_sim_cals; i++)
+    if (sim_cals[i].a == ALL_HF_START) sim_cals[i].a = sim_cals[i].z = 0;
+  ev(UI_EV_PUSH, 0, 0, 0, 0); ev(UI_EV_STEP, 1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  for (int k = 0; k < 10; k++) sweep_efhw();
+  shot("67-scan-no-cal");
+  ev(UI_EV_TAP, 0, 0, 10, 10);                        // back: the menu, scan highlighted
+  ev(UI_EV_STEP, 1, 1, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("68-cal-all-hf");                              // Calibrate All HF
+  sim_part = CAL_OPEN;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sim_part = CAL_SHORT; ev(UI_EV_PUSH, 0, 0, 0, 0);
+  sim_part = CAL_LOAD;  ev(UI_EV_PUSH, 0, 0, 0, 0);
+  shot("69-cal-all-hf-done");
+  ev(UI_EV_PUSH, 0, 0, 0, 0);                         // back on 15m, now on All HF: CAL ~
+  sweep_efhw();
+  shot("70-main-15m-all-hf");
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);
   return fails != 0;

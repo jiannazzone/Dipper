@@ -17,6 +17,11 @@ typedef struct {
   uint8_t group;                // BAND_HF ...
 } band_t;
 
+// The "All HF" calibration's range: HF bands without their own use it, and
+// so does All-HF scan (doc/ui-plan.md, Decisions 2)
+#define ALL_HF_START  1500000u
+#define ALL_HF_STOP  31000000u                 // 10 m's sweep runs to 30.21 MHz
+
 extern const band_t band_table[];
 extern const int band_count;
 

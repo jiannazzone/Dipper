@@ -28,6 +28,7 @@
 #define C_GRID     DT_RGB(0x33, 0x40, 0x4D)
 #define C_BAND     DT_RGB(0x13, 0x26, 0x2E)   // the accent at 13 % over the background
 #define C_WARN_BG  DT_RGB(0x2A, 0x21, 0x10)
+#define C_SEL      DT_RGB(0x1B, 0x2A, 0x35)
 
 #define Z0 50.0f                         // reference impedance (75 ohm later, #18)
 
@@ -48,7 +49,7 @@
 #define KEYS_Y    276                    // BAND, CAL, MENU
 #define KEYS_H     44
 
-enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE };
+enum { SCR_MAIN, SCR_GROUPS, SCR_BANDS, SCR_CAL, SCR_CAL_DONE, SCR_MENU, SCR_SCAN };
 static uint8_t screen = SCR_GROUPS;      // the screen on show: power up into the band menu
 static int  focus;                       // the highlighted tile or row
 static int  group;                       // band picker: BAND_HF ...
@@ -268,7 +269,7 @@ static void open_band_picker(void) {
 
 // Jog: the marker; push: the menu; hold: the marker back to the dip.
 // Tap the chart: the marker there. BAND or the band name: the band picker.
-// CAL: the calibration wizard. MENU opens a screen still to come.
+// CAL: the calibration wizard. MENU (or push): the menu.
 static void main_input(const ui_event_t *e) {
   int n = sweep_points;
   switch (e->type) {
@@ -278,7 +279,8 @@ static void main_input(const ui_event_t *e) {
       break;
     }
     case UI_EV_PUSH:
-      return;                                       // the menu
+      go(SCR_MENU, 0);
+      return;
     case UI_EV_HOLD:
       if (marker < 0) return;
       marker = -1;
@@ -291,7 +293,8 @@ static void main_input(const ui_event_t *e) {
       }
       if ((e->y >= KEYS_Y && e->x < 80) || (e->y < STATUS_H && e->x < 160)) { open_band_picker(); return; }
       if (e->y >= KEYS_Y && e->x < 160) { open_cal(); return; }
-      return;                                       // MENU: the screen to come
+      if (e->y >= KEYS_Y) go(SCR_MENU, 0);           // MENU
+      return;
     default:
       return;
   }
@@ -446,13 +449,28 @@ static int  cal_step;                    // 0..2: cal_order[cal_step] is next
 static int  cal_wrong = -1;              // what the last part read as, if not the part asked for
 static bool cal_measuring;               // the sweep for a part is running
 static bool cal_touched;                 // something was measured: back restores the saved calibration
+static bool cal_return;                  // All HF: go back to the range swept before, cal_ret_*
+static freq_t cal_ret_f0, cal_ret_f1;
 
 static void open_cal(void) {
-  cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false;
+  cal_step = 0; cal_wrong = -1; cal_measuring = false; cal_touched = false; cal_return = false;
   go(SCR_CAL, 0);
 }
 
+// The All HF calibration, from the menu: back to the band on show afterwards
+static void open_cal_all_hf(void) {
+  freq_t a = getFrequency(0), z = getFrequency(sweep_points - 1);
+  select_range(ALL_HF_START, ALL_HF_STOP);
+  open_cal();
+  cal_return = true; cal_ret_f0 = a; cal_ret_f1 = z;
+}
+
+static bool sweep_is_all_hf(void) {
+  return getFrequency(0) == ALL_HF_START && getFrequency(sweep_points - 1) == ALL_HF_STOP;
+}
+
 static const char *range_name(void) {
+  if (sweep_is_all_hf()) return "All HF";
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
   return b ? b->name : "Custom range";
 }
@@ -554,7 +572,10 @@ static void cal_measure(void) {
 }
 
 static void cal_back(void) {
-  if (cal_touched) {                                // put the saved calibration back
+  if (cal_return) {                                 // the range swept before, with its calibration
+    select_range(cal_ret_f0, cal_ret_f1);
+    have_sweep = false;
+  } else if (cal_touched) {                         // put the saved calibration back
     select_range(getFrequency(0), getFrequency(sweep_points - 1));
     have_sweep = false;
   }
@@ -595,15 +616,186 @@ static void cal_done_build(void) {
   dt_text(DT_W / 2, 160, &dt_font_small, C_DIM, DT_CENTER, dt_strdup(s));
   dt_text(DT_W / 2, 186, &dt_font_body, C_FG, DT_CENTER, "Saved. It loads whenever");
   const band_t *b = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
-  if (b) plot_printf(s, sizeof s, "you pick %s.", b->name);
+  if (sweep_is_all_hf()) plot_printf(s, sizeof s, "an HF band has none of its own.");
+  else if (b) plot_printf(s, sizeof s, "you pick %s.", b->name);
   else plot_printf(s, sizeof s, "you sweep this range.");
   dt_text(DT_W / 2, 204, &dt_font_body, C_FG, DT_CENTER, dt_strdup(s));
   soft_key(0, DT_W, "DONE", true, false);
 }
 
 static void cal_done_input(const ui_event_t *e) {
-  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y))
+  if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && e->y >= KEYS_Y)) {
+    if (cal_return) { select_range(cal_ret_f0, cal_ret_f1); have_sweep = false; }
     go(SCR_MAIN, 0);
+  }
+}
+
+//*******************************************************************************
+// Menu: everything that is not the main screen (doc/ui-plan.md). Tune,
+// Settings and Help join it with #28, #18 and #29.
+//*******************************************************************************
+#define ROW_H 52
+static void open_scan(void);
+static const char *const menu_label[] = {"Band", "Calibrate", "All-HF scan", "Calibrate All HF"};
+static const char *const menu_note[]  = {"HF, VHF, UHF, Other", "OPEN, SHORT, LOAD for this band",
+                                         "best SWR in every HF band", "1.5" DT_S_ENDASH "31 MHz, for HF bands without their own"};
+#define MENU_ROWS 4
+
+static void menu_build(void) {
+  dt_gfx_begin(C_BG);
+  title_bar("Menu");
+  for (int r = 0; r < MENU_ROWS; r++) {
+    int y = TITLE_H + r * ROW_H;
+    if (r == focus) { dt_rect(0, y, DT_W, ROW_H, C_SEL); dt_rect(0, y, 3, ROW_H, C_ACCENT); }
+    dt_text(14, y + 8, &dt_font_head, C_FG, DT_LEFT, menu_label[r]);
+    dt_text(14, y + 30, &dt_font_small, C_DIM, DT_LEFT, menu_note[r]);
+    dt_hline(0, y + ROW_H - 1, DT_W, 1, C_PANEL);
+  }
+}
+
+static void menu_choose(int r) {
+  switch (r) {
+    case 0: open_band_picker(); break;
+    case 1: open_cal(); break;
+    case 2: open_scan(); break;
+    case 3: open_cal_all_hf(); break;
+  }
+}
+
+static void menu_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, MENU_ROWS); break;
+    case UI_EV_PUSH: menu_choose(focus); return;
+    case UI_EV_HOLD: go(SCR_MAIN, 0); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { go(SCR_MAIN, 0); return; }
+      if (e->y >= TITLE_H && e->y < TITLE_H + MENU_ROWS * ROW_H) menu_choose((e->y - TITLE_H) / ROW_H);
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+//*******************************************************************************
+// All-HF scan (#17): each HF band swept in turn, with its own calibration or
+// All HF's (select_range), one row per band with its best SWR and where.
+// Then the range swept before comes back.
+//*******************************************************************************
+#define SCAN_MAX   12
+#define SCAN_Y     52                    // first row
+#define SCAN_ROW_H 20
+static uint8_t scan_band[SCAN_MAX];      // band_table indices
+static int     scan_n;                   // HF bands
+static int     scan_at;                  // the band being swept; scan_n: done
+static float   scan_swr[SCAN_MAX];
+static freq_t  scan_freq[SCAN_MAX];
+static bool    scan_nocal[SCAN_MAX];
+static freq_t  scan_ret_f0, scan_ret_f1; // the range swept before
+
+static void scan_sweep_band(int k) {
+  uint32_t a, z;
+  band_sweep(&band_table[scan_band[k]], &a, &z);
+  select_range(a, z);
+}
+
+static void scan_start(void) {
+  scan_at = 0;
+  scan_sweep_band(0);
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void open_scan(void) {
+  scan_n = bands_in(BAND_HF, scan_band);
+  scan_ret_f0 = getFrequency(0); scan_ret_f1 = getFrequency(sweep_points - 1);
+  go(SCR_SCAN, scan_n);                             // SCAN AGAIN highlighted while it runs
+  scan_start();
+}
+
+// A sweep of band scan_at is in: note its best SWR, sweep the next band
+static void scan_sweep_done(void) {
+  int n = sweep_points, d = 0;
+  for (int i = 1; i < n; i++) if (swr_at(i) < swr_at(d)) d = i;
+  scan_swr[scan_at] = swr_at(d);
+  scan_freq[scan_at] = getFrequency(d);
+  scan_nocal[scan_at] = !(cal_status & CALSTAT_APPLY);
+  if (++scan_at < scan_n) scan_sweep_band(scan_at);
+  else { select_range(scan_ret_f0, scan_ret_f1); have_sweep = false; focus = 0; }
+  request_to_redraw(REDRAW_CLRSCR);
+}
+
+static void scan_stop(void) {                       // leaving mid-scan: the range swept before
+  if (scan_at < scan_n) { scan_at = scan_n; select_range(scan_ret_f0, scan_ret_f1); have_sweep = false; }
+}
+
+static void scan_build(void) {
+  char s[24];
+  bool nocal = false;
+  dt_gfx_begin(C_BG);
+  title_bar(scan_at < scan_n ? "All-HF scan" DT_S_ELLIPSIS : "All-HF scan");
+  dt_text(8, 35, &dt_font_small, C_DIM, DT_LEFT, "BAND");
+  dt_text(56, 35, &dt_font_small, C_DIM, DT_LEFT, "BEST SWR");
+  dt_text(DT_W - 8, 35, &dt_font_small, C_DIM, DT_RIGHT, "AT MHz");
+  for (int k = 0; k < scan_n; k++) {
+    int y = SCAN_Y + k * SCAN_ROW_H;
+    if (k == focus || k == scan_at) dt_rect(0, y, DT_W, SCAN_ROW_H, C_SEL);
+    if (k == focus) dt_rect(0, y, 3, SCAN_ROW_H, C_ACCENT);
+    bool have = k < scan_at;
+    nocal |= have && scan_nocal[k];
+    plot_printf(s, sizeof s, "%s%s", band_table[scan_band[k]].name, have && scan_nocal[k] ? "*" : "");
+    dt_text(8, y + 2, &dt_font_bold, C_FG, DT_LEFT, dt_strdup(s));
+    dt_rect(56, y + 8, 64, 6, C_KEY);
+    if (!have) {
+      dt_text(DT_W - 8, y + 3, &dt_font_small, k == scan_at ? C_ACCENT : C_DIM, DT_RIGHT,
+              k == scan_at ? "sweeping" DT_S_ELLIPSIS : DT_S_ENDASH);
+      continue;
+    }
+    float w = scan_swr[k];
+    dt_color_t c = w <= 1.5f ? C_GOOD : w <= 2.0f ? C_OK : C_HIGH;
+    float fill = 1.0f - ((w > 3.0f ? 3.0f : w) - 1.0f) / 2.0f;     // full at 1, short at 3 and over
+    dt_rect(56, y + 8, 4 + (int)(60 * fill), 6, c);
+    if (w > 10.0f) plot_printf(s, sizeof s, ">10");
+    else plot_printf(s, sizeof s, "%.1f", w);
+    dt_text(126, y + 2, &dt_font_bold, c, DT_LEFT, dt_strdup(s));
+    fmt_mhz(s, sizeof s, scan_freq[k]);
+    char *m = s; while (*m && *m != ' ') m++; *m = 0;               // without " MHz"
+    dt_text(DT_W - 8, y + 3, &dt_font_small, C_DIM, DT_RIGHT, dt_strdup(s));
+  }
+  if (nocal) dt_text(8, SCAN_Y + scan_n * SCAN_ROW_H + 2, &dt_font_small, C_OK, DT_LEFT, "* no calibration: Menu, Calibrate All HF");
+  soft_key(0, DT_W, scan_at < scan_n ? "STOP" : "SCAN AGAIN", false, focus == scan_n);
+}
+
+static void scan_open_band(int k) {
+  scan_stop();
+  scan_sweep_band(k);
+  have_sweep = false;
+  marker = -1;
+  go(SCR_MAIN, 0);
+}
+
+static void scan_key(void) {
+  if (scan_at < scan_n) { scan_stop(); request_to_redraw(REDRAW_CLRSCR); }
+  else { scan_ret_f0 = getFrequency(0); scan_ret_f1 = getFrequency(sweep_points - 1); scan_start(); }
+}
+
+static void scan_input(const ui_event_t *e) {
+  switch (e->type) {
+    case UI_EV_STEP: focus = list_step(focus, e, scan_n + 1); break;
+    case UI_EV_PUSH:
+      if (focus == scan_n) scan_key();
+      else if (focus < scan_at || scan_at == scan_n) scan_open_band(focus);
+      return;
+    case UI_EV_HOLD: scan_stop(); go(SCR_MENU, 2); return;
+    case UI_EV_TAP:
+      if (title_back_hit(e)) { scan_stop(); go(SCR_MENU, 2); return; }
+      if (e->y >= KEYS_Y) { scan_key(); return; }
+      if (e->y >= SCAN_Y && e->y < SCAN_Y + scan_n * SCAN_ROW_H) {
+        int k = (e->y - SCAN_Y) / SCAN_ROW_H;
+        if (k < scan_at) scan_open_band(k);
+      }
+      return;
+    default: return;
+  }
+  request_to_redraw(REDRAW_CLRSCR);
 }
 
 //*******************************************************************************
@@ -628,6 +820,8 @@ void screen_build(void) {
     case SCR_BANDS:  bands_build(); break;
     case SCR_CAL:    cal_build(); break;
     case SCR_CAL_DONE: cal_done_build(); break;
+    case SCR_MENU:   menu_build(); break;
+    case SCR_SCAN:   scan_build(); break;
     default:         main_build(); break;
   }
 }
@@ -637,7 +831,12 @@ void screen_input(const ui_event_t *e) {
     case SCR_BANDS:  bands_input(e); break;
     case SCR_CAL:    cal_input(e); break;
     case SCR_CAL_DONE: cal_done_input(e); break;
+    case SCR_MENU:   menu_input(e); break;
+    case SCR_SCAN:   scan_input(e); break;
     default:         main_input(e); break;
   }
 }
-void screen_sweep_done(void) { have_sweep = true; }
+void screen_sweep_done(void) {
+  have_sweep = true;
+  if (screen == SCR_SCAN && scan_at < scan_n) scan_sweep_done();
+}
