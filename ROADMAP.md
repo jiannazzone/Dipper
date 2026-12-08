@@ -75,6 +75,12 @@ From [NanoVNA-DipStick-H](https://github.com/jiannazzone/NanoVNA-DipStick-H):
   wrong-part detection. Saved per range on the SD card.
 - **All-HF scan:** best SWR and frequency in each band, for multiband antennas.
 - **Settings:** theme, touch calibration, generator chip, 50 / 75 Ω.
+- **First boot:** with no saved Dipper config (fresh install, or config
+  reset), go straight to touch calibration. A jog press skips it and keeps
+  the default. Check the result with a "tap here" target, redo it if the tap
+  lands far off, and save the config as soon as it is done so it only runs
+  once. Offer the generator chip choice on the same pass, with "not sure:
+  keep the default".
 - Powers up sweeping the last band used.
 
 ## 4. Release
