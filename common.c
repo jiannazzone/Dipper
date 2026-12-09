@@ -97,6 +97,8 @@ float my_atof(const char *p) {
     else if (*p == 'u') exp = -6; // micro
     else if (*p == 'n') exp = -9; // nano
     else if (*p == 'p') exp =-12; // pico
+    if (exp > 40) exp = 40;       // past float's range anyway: no long loop for "1e999999"
+    if (exp < -50) exp = -50;
     if (exp > 0) do {x*= 1e+1f;} while (--exp);
     if (exp < 0) do {x*= 1e-1f;} while (++exp);
   }

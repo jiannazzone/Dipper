@@ -246,12 +246,11 @@ NanoVNA-App can still sweep it. Only S11 is measured:
   version and build.
 - The shell commands are: `scan`, `scan_bin`, `data`, `frequencies`, `freq`,
   `sweep`, `power`, `offset`, `bandwidth`, `time`, `sd_list`, `sd_read`,
-  `sd_delete`, `saveconfig`, `clearconfig`, `dump`, `port`, `stat`, `gain`,
-  `sample`, `test`, `touchcal`, `touchtest`, `pause`, `resume`, `cal`,
-  `save`, `recall`, `edelay`, `vbat`, `tcxo`, `generator`, `reset`, `smooth`,
-  `config`, `vbat_offset`, `threshold`, `help`, `info`, `version`, `si`,
-  `lcd`, `threads`. NanoVNA-D's commands for traces, markers, TDR and screen
-  captures are gone.
+  `sd_delete`, `saveconfig`, `clearconfig`, `dump`, `touchcal`, `touchtest`,
+  `pause`, `resume`, `cal`, `save`, `recall`, `edelay`, `vbat`, `tcxo`,
+  `generator`, `reset`, `smooth`, `config`, `vbat_offset`, `threshold`,
+  `help`, `info`, `version`, `si`. NanoVNA-D's commands for traces, markers,
+  TDR and screen captures are gone.
 
 Known problem: now and then the H stops answering over USB
 ([#36](https://github.com/jiannazzone/Dipper/issues/36)). Switch it off, wait

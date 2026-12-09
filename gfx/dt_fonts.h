@@ -4,8 +4,11 @@
 #pragma once
 #include <stdint.h>
 
-typedef struct { uint16_t off; uint8_t w, h; int8_t xo, yo; uint8_t adv; } dt_glyph_t;
-typedef struct { const dt_glyph_t *g; const uint8_t *bits; uint8_t first, last, height, ascent, rle; } dt_font_t;
+// 7 bytes a glyph (packed: off is read as two bytes on the M0, at no real cost)
+typedef struct __attribute__((packed)) { uint16_t off; uint8_t w, h; int8_t xo, yo; uint8_t adv; } dt_glyph_t;
+// map: NULL when g has an entry for every code first..last (zeros for one the
+// font lacks); for a font with few of them, g's index for code - first, 0xFF for none
+typedef struct { const dt_glyph_t *g; const uint8_t *bits; const uint8_t *map; uint8_t first, last, height, ascent, rle; } dt_font_t;
 
 // Fonts: weight, size, line height (the text y is the top of the line)
 extern const dt_font_t dt_font_huge;  // 700 48px, line 60: SWR readout

@@ -13,6 +13,7 @@ const ui = {
 };
 
 let image = null, imageName = '', dfu = null, busy = false;
+let ownFile = false;   // a .bin chosen with "Use a .bin file": the published one doesn't replace it
 
 function log(msg) { ui.log.textContent += msg + '\n'; ui.log.scrollTop = ui.log.scrollHeight; }
 function status(msg, kind = '') { ui.status.textContent = msg; ui.status.className = 'status ' + kind; }
@@ -55,6 +56,8 @@ async function loadRelease() {
     const bin = new Uint8Array(await r.arrayBuffer());
     if (bin.length !== m.size) throw new Error('size mismatch');
     if (await sha256(bin) !== m.sha256) throw new Error('checksum mismatch');
+    log(`Firmware ${m.file}: ${bin.length} bytes, SHA-256 ${m.sha256}`);
+    if (ownFile) return;                 // chosen while this loaded
     image = bin; imageName = m.file;
     const date = new Date(m.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
     ui.fw.replaceChildren(
@@ -62,12 +65,12 @@ async function loadRelease() {
       document.createTextNode(` · built ${date} from `),
       Object.assign(document.createElement('a'), { href: m.commit_url, textContent: m.commit.slice(0, 7) }),
       document.createTextNode(` · ${(bin.length / 1024).toFixed(1)} KB`));
-    log(`Firmware ${m.file}: ${bin.length} bytes, SHA-256 ${m.sha256}`);
   } catch (e) {
-    ui.fw.textContent = 'No firmware published here yet: choose a .bin file below.';
+    if (!ownFile) ui.fw.textContent = 'No firmware published here yet: choose a .bin file below.';
     log('Firmware: ' + e.message);
+  } finally {
+    refresh();
   }
-  refresh();
 }
 
 ui.file.addEventListener('change', async () => {
@@ -80,7 +83,7 @@ ui.file.addEventListener('change', async () => {
   if (bin.length < 8 || (v.getUint32(0, true) >>> 24) !== 0x20 || (v.getUint32(4, true) >>> 24) !== 0x08) {
     status(`${f.name} doesn't look like an STM32 firmware .bin.`, 'bad'); return;
   }
-  image = bin; imageName = f.name;
+  image = bin; imageName = f.name; ownFile = true;
   ui.fw.textContent = `${f.name} · ${(bin.length / 1024).toFixed(1)} KB (your file)`;
   status('');
   refresh();
@@ -88,10 +91,11 @@ ui.file.addEventListener('change', async () => {
 
 ui.connect.addEventListener('click', async () => {
   busy = true; refresh();
+  let d = null;
   try {
     if (dfu) { await dfu.close(); disconnected(); }
     const device = await navigator.usb.requestDevice({ filters: [DFU_FILTER] });
-    const d = new DfuSe(device);
+    d = new DfuSe(device);
     d.log = log;
     await d.open();
     const L = d.layout;
@@ -106,6 +110,7 @@ ui.connect.addEventListener('click', async () => {
     status('Connected. Save a backup, then flash.');
     stepNow('step-backup');
   } catch (e) {
+    if (d && d !== dfu) await d.close();   // opened part-way: let the device go
     if (e.name === 'NotFoundError') status('No device chosen.');
     else { status(e.message, 'bad'); log('Connect: ' + e.message); }
   }

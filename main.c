@@ -223,16 +223,17 @@ static THD_FUNCTION(Thread1, arg)
     } else {
       __WFI();
     }
-    // Run Shell command in sweep thread
+    // Run Shell command in sweep thread, then wake the shell (main thread)
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
+      osalSysLock();
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
+      osalOsRescheduleS();
+      osalSysUnlock();
     }
     // Process UI inputs
-    sweep_mode|= SWEEP_UI_MODE;
     ui_process();
-    sweep_mode&=~SWEEP_UI_MODE;
     // Process collected data only if scan completed, for the range now set
     if (completed && !sweep_stale) {
 #ifdef __USE_SMOOTH__
@@ -552,7 +553,7 @@ config_t config = {
   ._bandwidth = BANDWIDTH_1000,
   ._lcd_palette = LCD_DEFAULT_PALETTE,
   ._xtal_freq = XTALFREQ,
-  ._band_mode = 1,                 // MS5351: most new H units have it (first boot asks)
+  ._band_mode = SI5351_BAND_MODE_DEFAULT,
 };
 
 properties_t current_props;
@@ -631,10 +632,13 @@ static void load_settings(void) {
   if (slot >= 0) caldata_recall(slot);
   if (from_backup) {
     backup_0 bk = {.v = get_backup_data32(0)};
-    sweep_points = bk.points;                                    // Restore settings depend from calibration data
-    frequency0 = get_backup_data32(1);
-    frequency1 = get_backup_data32(2);
-    var_freq   = get_backup_data32(3);
+    freq_t f0 = get_backup_data32(1), f1 = get_backup_data32(2);
+    if (bk.points >= 2 && bk.points <= SWEEP_POINTS_MAX && f0 <= f1) {   // a sweep this firmware can run
+      sweep_points = bk.points;                                  // Restore settings depend from calibration data
+      frequency0 = f0;
+      frequency1 = f1;
+      var_freq   = get_backup_data32(3);
+    }
   }
   update_frequencies();
 }
@@ -672,7 +676,7 @@ duplicate_buffer_to_dump(audio_sample_t *p, size_t n)
 #endif
 
 // DMA i2s callback function, called on get 'half' and 'full' buffer size data need for process data, while DMA fill next buffer
-static systime_t ready_time = 0;
+static volatile systime_t ready_time = 0;   // the ISR reads it: set before wait_count
 // sweep operation variables
 volatile uint16_t wait_count = 0;
 // i2s buffer must be 2x size (for process one while next buffer filled by DMA)
@@ -681,7 +685,7 @@ static audio_sample_t rx_buffer[AUDIO_BUFFER_LEN * 2];
 void i2s_lld_serve_rx_interrupt(uint32_t flags) {
 //if ((flags & (STM32_DMA_ISR_TCIF|STM32_DMA_ISR_HTIF)) == 0) return;
   uint16_t wait = wait_count;
-  if (wait == 0 || chVTGetSystemTimeX() < ready_time) return;
+  if (wait == 0 || (int32_t)(chVTGetSystemTimeX() - ready_time) < 0) return;   // also across the timer's wrap
   uint16_t count = AUDIO_BUFFER_LEN;
   audio_sample_t *p = (flags & STM32_DMA_ISR_TCIF) ? rx_buffer + AUDIO_BUFFER_LEN : rx_buffer; // Full or Half transfer complete
   if (wait >= config._bandwidth+2)      // At this moment in buffer exist noise data, reset and wait next clean buffer
@@ -804,7 +808,8 @@ VNA_SHELL_FUNCTION(cmd_dump)
 
   tlv320aic3204_select(0);
   DSP_START(DELAY_SWEEP_START);
-  while (dump_len > 0) {__WFI();}
+  // A wide bandwidth measures fewer buffers than the dump holds: measure again
+  while (dump_len > 0) {if (wait_count == 0) DSP_START(0); __WFI();}
   for (i = 0, j = 0; i < len; i++) {
     shell_printf("%6d ", dump[i]);
     if (++j == 12) {
@@ -985,6 +990,7 @@ VNA_SHELL_FUNCTION(cmd_scan)
   set_frequencies(start, stop, points);
   if (sweep_ch & SWEEP_CH0_MEASURE)
     sweep(false, sweep_ch);
+  sweep_stale = true;            // measured[] is the scan's now: not a sweep for the screens
   pause_sweep();
   // Output data after if set (faster data receive)
   static const float s21_zero[2] = {0.0f, 0.0f};
@@ -1381,8 +1387,8 @@ cal_collect(uint16_t type)
   cal_status|=calibration_set[type].set_flag;
   dst = calibration_set[type].dst;
 
-  // Run sweep for collect data (use minimum BANDWIDTH_30, or bigger if set)
-  uint8_t bw = config._bandwidth;  // store current setting
+  // Run sweep for collect data (BANDWIDTH_100 at least: narrower if set)
+  uint16_t bw = config._bandwidth;  // store current setting
   if (bw < BANDWIDTH_100)
     config._bandwidth = BANDWIDTH_100;
 
@@ -1485,7 +1491,7 @@ static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]){
     }
     // f in next harmonic, need extrapolate from next 2 points
     else {
-      if (idx >= src_points) goto copy_point; // point limit
+      if (idx + 1 >= src_points) goto copy_point; // point limit: idx + 2 is the last
       idx++;
       k-= 1.0f;
     }
@@ -1594,8 +1600,8 @@ VNA_SHELL_FUNCTION(cmd_touchcal)
   (void)argc;
   (void)argv;
   shell_printf("first touch upper left, then lower right...");
-  ui_touch_cal_exec();
-  shell_printf("done" VNA_SHELL_NEWLINE_STR \
+  shell_printf(ui_touch_cal_exec() ? "done" : "skipped, the old values kept");
+  shell_printf(VNA_SHELL_NEWLINE_STR \
                "touch cal params: %d %d %d %d" VNA_SHELL_NEWLINE_STR,
                config._touch_cal[0], config._touch_cal[1], config._touch_cal[2], config._touch_cal[3]);
   request_to_redraw(REDRAW_ALL);
@@ -2003,12 +2009,13 @@ typedef struct {
 } VNAShellCommand;
 #pragma pack(pop)
 
-// Some commands can executed only in sweep thread, not in main cycle
+// Run in the sweep thread, between sweeps: anything that touches the
+// generator, the codec, flash, cal_data, the sweep or spi_buffer. The shell
+// (main thread) has the higher priority, so it would cut into the sweep
+// thread's I2C transfers, flash writes and frame drawing.
 #define CMD_WAIT_MUTEX  1
-// Command execution need in sweep thread, and need break sweep for run
+// And stop the sweep in progress to run sooner
 #define CMD_BREAK_SWEEP 2
-// Command can run in shell thread (if sweep thread process UI, not sweep)
-#define CMD_RUN_IN_UI   4
 
 static const VNAShellCommand commands[] =
 {
@@ -2018,24 +2025,23 @@ static const VNAShellCommand commands[] =
 #endif
     {"data"        , cmd_data        , 0},
     {"frequencies" , cmd_frequencies , 0},
-    {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"power"       , cmd_power       , 0},
+    {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+    {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+    {"power"       , cmd_power       , CMD_WAIT_MUTEX},
 #ifdef USE_VARIABLE_OFFSET
-    {"offset"      , cmd_offset      , CMD_WAIT_MUTEX|CMD_RUN_IN_UI},
+    {"offset"      , cmd_offset      , CMD_WAIT_MUTEX},
 #endif
     {"bandwidth"   , cmd_bandwidth   , 0},
 #ifdef __USE_RTC__
-    {"time"        , cmd_time        , CMD_RUN_IN_UI},
+    {"time"        , cmd_time        , 0},
 #endif
 #ifdef ENABLE_SD_CARD_COMMAND
-    // Not CMD_RUN_IN_UI: they use spi_buffer, which the screen draws in, also during UI input
     {"sd_list"     , cmd_sd_list     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"sd_read"     , cmd_sd_read     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"sd_delete"   , cmd_sd_delete   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
-    {"saveconfig"  , cmd_saveconfig  , 0},
-    {"clearconfig" , cmd_clearconfig , 0},
+    {"saveconfig"  , cmd_saveconfig  , CMD_WAIT_MUTEX},
+    {"clearconfig" , cmd_clearconfig , CMD_WAIT_MUTEX},
 #ifdef ENABLED_DUMP_COMMAND
     {"dump"        , cmd_dump        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
@@ -2056,21 +2062,21 @@ static const VNAShellCommand commands[] =
 #endif
     {"touchcal"    , cmd_touchcal    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"touchtest"   , cmd_touchtest   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
-    {"pause"       , cmd_pause       , CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"resume"      , cmd_resume      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"pause"       , cmd_pause       , CMD_BREAK_SWEEP},
+    {"resume"      , cmd_resume      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"cal"         , cmd_cal         , CMD_WAIT_MUTEX},
-    {"save"        , cmd_save        , 0},
-    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"save"        , cmd_save        , CMD_WAIT_MUTEX},
+    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"edelay"      , cmd_edelay      , 0},
     {"vbat"        , cmd_vbat        , 0},
-    {"tcxo"        , cmd_tcxo        , 0},
-    {"generator"   , cmd_generator   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"tcxo"        , cmd_tcxo        , CMD_WAIT_MUTEX},
+    {"generator"   , cmd_generator   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
     {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef __USE_SMOOTH__
-    {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
 #ifdef ENABLE_CONFIG_COMMAND
-    {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
 #ifdef ENABLE_VBAT_OFFSET_COMMAND
     {"vbat_offset" , cmd_vbat_offset , 0},
@@ -2209,22 +2215,19 @@ static void VNAShell_executeLine(char *line)
   // Execute line
   const VNAShellCommand *scp = VNAShell_parceLine(line);
   if (scp) {
-    uint16_t cmd_flag = scp->flags;
-    // Skip wait mutex if process UI
-    if ((cmd_flag & CMD_RUN_IN_UI) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
     // Break current sweep operation
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
-    // Add function for run on sweep end or on break sweep
-    if (cmd_flag & CMD_WAIT_MUTEX) {
+    // Run it in the sweep thread, on sweep end or on break sweep, and wait.
+    // Always: also when the UI is busy (a calibration pass, touch calibration),
+    // which would otherwise have its sweep, cal_data or spi_buffer changed under it
+    if (scp->flags & CMD_WAIT_MUTEX) {
+      osalSysLock();
       shell_function = scp->sc_function;
-      // Wait execute command in sweep thread
       osalThreadEnqueueTimeoutS(&shell_thread, TIME_INFINITE);
-//      do {
-//        chThdSleepMilliseconds(10);
-//      } while (shell_function);
+      osalSysUnlock();
     } else
       scp->sc_function(shell_nargs - 1, &shell_args[1]);
-  } else if (**shell_args) // unknown command (not empty), ignore <CR>
+  } else if (shell_nargs > 0) // unknown command (not empty), ignore <CR>
     shell_printf("%s?" VNA_SHELL_NEWLINE_STR, shell_args[0]);
 }
 

@@ -141,6 +141,9 @@ void si5351_init(void) {
     si5351_bulk_write(p, len);
     p += len;
   }
+  // Not a chip (a corrupt config): the default, in config too, so Settings
+  // names the chip whose band plan is in use
+  if (config._band_mode >= SI5351_BAND_MODES) config._band_mode = SI5351_BAND_MODE_DEFAULT;
   si5351_set_band_mode(config._band_mode);
   // Set any (let it be XTALFREQ) frequency for AIC can run
   si5351_set_frequency(XTALFREQ, 0);
@@ -342,6 +345,7 @@ void si5351_update_band_config(int idx, uint32_t pidx, uint32_t v){
 #else
 static const band_strategy_t *band_s;
 #endif
+static uint8_t band_last;               // band_s's last entry
 
 /*
  * Frequency generation divide on band
@@ -405,17 +409,25 @@ void si5351_set_band_mode(uint16_t t) {
   static const band_strategy_t *bs[] = {
     band_strategy_33H_SI5351, band_strategy_36H_MS5351, band_strategy_SWC5351
   };
+  static const uint8_t last[] = {
+    ARRAY_COUNT(band_strategy_33H_SI5351) - 1, ARRAY_COUNT(band_strategy_36H_MS5351) - 1, ARRAY_COUNT(band_strategy_SWC5351) - 1
+  };
+  _Static_assert(ARRAY_COUNT(bs) == SI5351_BAND_MODES && ARRAY_COUNT(last) == SI5351_BAND_MODES, "a band plan for each chip");
+  if (t >= SI5351_BAND_MODES) t = SI5351_BAND_MODE_DEFAULT;   // not a chip
   band_s = bs[t];
+  band_last = last[t];
   si5351_reset_cache();                 // the next frequency is set up from scratch with the new plan
 }
 
+// The band for freq: the first whose top it is under, or the last (a
+// frequency above it, as 'freq' or 'scan' can ask for, or a low 'threshold')
 uint32_t
 si5351_get_harmonic_lvl(uint32_t freq){
-  uint16_t i;
-  for (i = 0; ; i++){
+  uint32_t i;
+  for (i = 0; i < band_last; i++){
     uint32_t f = band_s[i].freq; if (f < 20) f*=config._harmonic_freq_threshold;
     if (freq <= f)
-      return i;
+      break;
   }
   return i;
 }
@@ -529,8 +541,9 @@ si5351_set_frequency(uint32_t freq, uint8_t drive_strength)
       // Calculate and set CH0 and CH1 PLL freq
       si5351_setupPLL_freq(SI5351_REG_PLL_A, (uint64_t)ofreq * fdiv, omul);  // set PLLA freq = (ofreq/omul)*fdiv
       si5351_setupPLL_freq(SI5351_REG_PLL_B, (uint64_t) freq * fdiv,  mul);  // set PLLB freq = ( freq/ mul)*fdiv
-      // Setup CH0 and CH1 constant fdiv divider at change
-      if (band_s[current_band].div != band_s[band].div) {
+      // Setup CH0 and CH1 constant fdiv divider at change (from a FIXED_PLL
+      // band too, whose pll_n shares div's byte and may equal it)
+      if (band_s[current_band].mode != SI5351_FIXED_MULT || band_s[current_band].div != band_s[band].div) {
         si5351_setupMultisynth(OFREQ_CHANNEL, fdiv<<7, 0, 1, rdiv, ods | SI5351_CLK_PLL_SELECT_A);
         si5351_setupMultisynth( FREQ_CHANNEL, fdiv<<7, 0, 1, rdiv,  ds | SI5351_CLK_PLL_SELECT_B);
       }

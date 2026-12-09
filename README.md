@@ -106,6 +106,7 @@ with the computer's own C compiler; CI runs them too.
 `make sim` draws Dipper's screens on the computer, through the same drawing
 code as the H, for a set of simulated sweeps and jog / touch events, and
 saves them as `build/sim/*.png` (CI attaches them to each run). It fails if a
-screen's display list overflows or two texts overlap.
+screen's display list overflows, two texts overlap, a text has a character
+its font lacks, or a band group has more than the 10 bands the picker shows.
 `tools/sim/doc-screens.sh` then copies the frames the manual uses into
 `doc/screens`; run it after changing a screen they show.

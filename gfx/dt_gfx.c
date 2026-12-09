@@ -9,20 +9,19 @@
 #endif
 #include "dt_gfx.h"
 
-enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS, P_CIRCLE };
+enum { P_RECT, P_TEXT, P_LINE, P_HDASH, P_VDASH, P_CIRCLE };
 
 // 20 bytes on the MCU: one pointer, the box, the color and four small fields
 typedef struct {
   union {
     const char    *s;                    // text: s[0..b), font f
-    struct { uint16_t first, n; } p;     // polygon / line: points[first..first+2n)
-    const uint8_t *bits;                 // 1-bit image: b modules square, f bytes a row, scale a
+    struct { uint16_t first, n; } p;     // line: points[first..first+2n)
     struct { int16_t cx, cy; } o;        // circle center, 1/16 px; radius w (1/16 px), thickness a
   } u;
   int16_t  x, y, w, h;                   // bounding box (rect / dash) or text origin
   dt_color_t c;
   uint8_t  type;
-  uint8_t  a, b, f;                      // dash on / off, thickness, scale, text length, font, stride
+  uint8_t  a, b, f;                      // dash on / off, line thickness, text length and font
 } dt_prim_t;
 #if UINTPTR_MAX == 0xFFFFFFFF
 _Static_assert(sizeof(dt_prim_t) == DT_PRIM_BYTES, "DT_PRIM_BYTES must match dt_prim_t");
@@ -142,21 +141,11 @@ static dt_prim_t *add_points(uint8_t type, const int16_t *xy, int n, dt_color_t 
   return p;
 }
 
-void dt_poly(const int16_t *xy, int n, dt_color_t c) { add_points(P_POLY, xy, n, c); }
-
 // Room for n points in the display list itself, to fill in place before
-// dt_poly / dt_polyline with the same pointer (they then copy nothing)
+// dt_polyline with the same pointer (it then copies nothing)
 int16_t *dt_points(int n) {
   if (!prims || n < 2 || n_points + 2 * n > max_points) { overflow = 1; return NULL; }
   return &points[n_points];
-}
-
-void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt_color_t c) {
-  if (n <= 0 || scale <= 0) return;
-  dt_prim_t *p = add(P_BITS, c);
-  if (!p) return;
-  p->x = x; p->y = y; p->w = p->h = n * scale; p->a = scale;
-  p->u.bits = bits; p->b = n; p->f = stride;
 }
 
 void dt_polyline(const int16_t *xy, int n, int thick, dt_color_t c) {
@@ -172,16 +161,30 @@ void dt_circle(int cx16, int cy16, int r16, int thick, dt_color_t c) {
   dt_prim_t *p = add(P_CIRCLE, c);
   if (!p) return;
   int ext = r16 + thick * 8 + 15;                      // outer edge, rounded up (1/16 px)
-  p->x = (cx16 - ext) >> 4; p->y = (cy16 - ext) >> 4;
-  p->w = p->h = (2 * ext >> 4) + 2;
+  p->x = (cx16 - ext) >> 4; p->y = (cy16 - ext) >> 4;  // the box's rows: y, h
+  p->h = (2 * ext >> 4) + 2;
+  p->w = r16;                                          // w holds the radius, not the box width
   p->a = thick;
-  p->u.o.cx = cx16; p->u.o.cy = cy16; p->w = r16;
+  p->u.o.cx = cx16; p->u.o.cy = cy16;
 }
 
-static const dt_glyph_t *glyph(const dt_font_t *f, uint8_t ch) {
-  if (ch < f->first || ch > f->last) ch = '?';
+// The font's glyph for ch, NULL if it has none
+static const dt_glyph_t *glyph_of(const dt_font_t *f, uint8_t ch) {
   if (ch < f->first || ch > f->last) return NULL;
-  return &f->g[ch - f->first];
+  const dt_glyph_t *g;
+  if (f->map) {
+    uint8_t k = f->map[ch - f->first];
+    if (k == 0xFF) return NULL;
+    g = &f->g[k];
+  } else
+    g = &f->g[ch - f->first];
+  return g->adv || g->w ? g : NULL;                    // an empty entry: not in the font
+}
+
+// What to draw for ch: its glyph, else '?', else nothing (NULL)
+static const dt_glyph_t *glyph(const dt_font_t *f, uint8_t ch) {
+  const dt_glyph_t *g = glyph_of(f, ch);
+  return g ? g : glyph_of(f, '?');
 }
 
 static int lcd_text_width(const dt_font_t *f, const char *s, int n) {
@@ -240,11 +243,14 @@ static inline void blend(int x, int y, dt_color_t c, int a) {
   uint16_t *d = &band[y * DT_LCD_W + x];
   if (a >= 15) { *d = SWAP16(c); return; }
   uint16_t b = SWAP16(*d);
-  int br = b >> 11, bg = (b >> 5) & 63, bb = b & 31;
-  int fr = c >> 11, fg = (c >> 5) & 63, fb = c & 31;
-  int r = (fr * a + br * (15 - a) + 7) / 15;
-  int g = (fg * a + bg * (15 - a) + 7) / 15;
-  int bl = (fb * a + bb * (15 - a) + 7) / 15;
+  unsigned na = 15 - a;
+  unsigned br = b >> 11, bg = (b >> 5) & 63, bb = b & 31;
+  unsigned fr = c >> 11, fg = (c >> 5) & 63, fb = c & 31;
+  // v / 15 as (v * 2185) >> 15: exact for v < 4694 (here v <= 63 * 15 + 7), and
+  // no software divide on the M0
+  unsigned r = ((fr * a + br * na + 7) * 2185) >> 15;
+  unsigned g = ((fg * a + bg * na + 7) * 2185) >> 15;
+  unsigned bl = ((fb * a + bb * na + 7) * 2185) >> 15;
   *d = SWAP16((uint16_t)((r << 11) | (g << 5) | bl));
 }
 
@@ -265,17 +271,19 @@ static void draw_glyph(int gx, int gy, const dt_font_t *f, const dt_glyph_t *g, 
       }
     return;
   }
-  // Run-length: byte = value << 4 | (run - 1); decode from the start, skip rows above the band
-  int pos = 0, end = r1 * w, start = r0 * w;
+  // Run-length: byte = value << 4 | (run - 1); decode from the start, skip rows above the band.
+  // row, col: where pos is in the glyph (kept as it goes, no divides)
+  int pos = 0, end = r1 * w, start = r0 * w, row = 0, col = 0;
   while (pos < end) {
     uint8_t v = *d++;
     int a = v >> 4, n = (v & 15) + 1;
     if (a && pos + n > start) {
-      for (int k = 0; k < n; k++) {
-        int i = pos + k;
-        if (i < start || i >= end) continue;
-        blend(gx + i % w, gy + i / w, c, a);
+      for (int i = pos; i < pos + n && i < end; i++) {
+        if (i >= start) blend(gx + col, gy + row, c, a);
+        if (++col == w) { col = 0; row++; }
       }
+    } else {
+      for (col += n; col >= w; col -= w) row++;
     }
     pos += n;
   }
@@ -293,59 +301,49 @@ static void draw_text(const dt_prim_t *p) {
   }
 }
 
-// Even-odd scanline fill, sampling each row at its center
-static void draw_poly(const dt_prim_t *p) {
-  const int16_t *xy = &points[p->u.p.first];
-  int n = p->u.p.n;
-  int ya = p->y > band_y ? p->y : band_y;
-  int yb = p->y + p->h < band_y + band_h ? p->y + p->h : band_y + band_h;
-  for (int y = ya; y < yb; y++) {
-    float sy = y + 0.5f, xs[16];
-    int k = 0;
-    for (int i = 0; i < n && k < 16; i++) {
-      float x0 = xy[2 * i], y0 = xy[2 * i + 1];
-      float x1 = xy[2 * ((i + 1) % n)], y1 = xy[2 * ((i + 1) % n) + 1];
-      if ((y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy))
-        xs[k++] = x0 + (sy - y0) * (x1 - x0) / (y1 - y0);
-    }
-    for (int i = 1; i < k; i++)                         // sort (k is tiny)
-      for (int j = i; j > 0 && xs[j] < xs[j - 1]; j--) { float t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
-    for (int i = 0; i + 1 < k; i += 2) {
-      int xa = (int)(xs[i] + 0.5f), xb = (int)(xs[i + 1] + 0.5f);
-      fill(xa, y, xb - xa, 1, p->c);
-    }
-  }
-}
-
-// Thick line: step along the major axis, square brush
+// Thick line: step along the major axis, square brush. A step's y only moves
+// one way along a segment, so each band draws only the steps that reach it:
+// the first found by bisection (a long steep segment would otherwise walk
+// all its steps, with two divides each, in every band it crosses)
 static void draw_line(const dt_prim_t *p) {
   const int16_t *xy = &points[p->u.p.first];
   int t = p->a, h0 = t / 2;
+  int ylo = band_y + h0 - t + 1, yhi = band_y + band_h - 1 + h0;   // brush rows [y - h0, y - h0 + t) meet the band
   for (int i = 0; i + 1 < p->u.p.n; i++) {
     int x0 = xy[2 * i], y0 = xy[2 * i + 1], x1 = xy[2 * i + 2], y1 = xy[2 * i + 3];
-    int ymin = (y0 < y1 ? y0 : y1) - t, ymax = (y0 > y1 ? y0 : y1) + t;
-    if (ymax < band_y || ymin >= band_y + band_h) continue;
+    if ((y0 > y1 ? y0 : y1) < ylo || (y0 < y1 ? y0 : y1) > yhi) continue;
     int dx = x1 - x0, dy = y1 - y0;
-    int steps = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
+    int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    int steps = adx > ady ? adx : ady;
     if (steps == 0) steps = 1;
-    for (int s = 0; s <= steps; s++) {
-      int x = x0 + (dx * s + (dx >= 0 ? steps / 2 : -steps / 2)) / steps;
-      int y = y0 + (dy * s + (dy >= 0 ? steps / 2 : -steps / 2)) / steps;
+    int rx = dx >= 0 ? steps / 2 : -steps / 2, ry = dy >= 0 ? steps / 2 : -steps / 2;
+    int lo = 0, hi = steps + 1;                       // the first step whose y reaches the band
+    while (lo < hi) {
+      int mid = (lo + hi) >> 1, y = y0 + (dy * mid + ry) / steps;
+      if (dy >= 0 ? y >= ylo : y <= yhi) hi = mid; else lo = mid + 1;
+    }
+    for (int s = lo; s <= steps; s++) {
+      int y = y0 + (dy * s + ry) / steps;
+      if (dy >= 0 ? y > yhi : y < ylo) break;          // past the band
+      int x = x0 + (dx * s + rx) / steps;
       fill(x - h0, y - h0, t, t, p->c);
     }
   }
 }
 
 static void draw_dash(const dt_prim_t *p) {
-  int period = p->a + p->b;
+  int on = p->a, period = p->a + p->b;
   if (p->type == P_HDASH) {
-    for (int x = 0; x < p->w; x++)
-      if (x % period < p->a) fill(p->x + x, p->y, 1, p->h, p->c);
+    for (int x = 0; x < p->w; x += period)
+      fill(p->x + x, p->y, on < p->w - x ? on : p->w - x, p->h, p->c);
   } else {
     int ya = p->y > band_y ? p->y : band_y;
     int yb = p->y + p->h < band_y + band_h ? p->y + p->h : band_y + band_h;
-    for (int y = ya; y < yb; y++)
-      if ((y - p->y) % period < p->a) fill(p->x, y, p->w, 1, p->c);
+    if (ya >= yb) return;
+    for (int y = ya, k = (ya - p->y) % period; y < yb; y++) {   // k: where y is in the period
+      if (k < on) fill(p->x, y, p->w, 1, p->c);
+      if (++k == period) k = 0;
+    }
   }
 }
 
@@ -380,23 +378,6 @@ static void draw_circle(const dt_prim_t *p) {
   }
 }
 
-// 1-bit image: runs of set modules in the rows that cross this band
-static void draw_bits(const dt_prim_t *p) {
-  int s = p->a, n = p->b;
-  for (int r = 0; r < n; r++) {
-    int y = p->y + r * s;
-    if (y >= band_y + band_h || y + s <= band_y) continue;
-    const uint8_t *row = p->u.bits + r * p->f;
-    for (int c = 0; c < n;) {
-      if (!(row[c >> 3] & (0x80 >> (c & 7)))) { c++; continue; }
-      int e = c;
-      while (e < n && (row[e >> 3] & (0x80 >> (e & 7)))) e++;
-      fill(p->x + c * s, y, (e - c) * s, s, p->c);
-      c = e;
-    }
-  }
-}
-
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
   int bh = buf_pixels / DT_LCD_W;
   if (bh < 1 || !prims) return;
@@ -418,15 +399,13 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
       switch (p->type) {
         case P_RECT:  fill(p->x, p->y, p->w, p->h, p->c); break;
         case P_TEXT:  draw_text(p); break;
-        case P_POLY:  draw_poly(p); break;
         case P_LINE:  draw_line(p); break;
         case P_HDASH:
         case P_VDASH: draw_dash(p); break;
-        case P_BITS:  draw_bits(p); break;
         case P_CIRCLE: draw_circle(p); break;
       }
     }
-    flush(band_y, band_h, buf);
+    band = flush(band_y, band_h, band);
   }
 }
 
@@ -447,6 +426,21 @@ static void text_ink(const dt_prim_t *p, int *x0, int *y0, int *x1, int *y1) {
     }
     x += g->adv;
   }
+}
+
+int dt_gfx_missing_glyph(char *out, int len) {
+  for (int i = 0; i < n_prims; i++) {
+    const dt_prim_t *p = &prims[i];
+    if (p->type != P_TEXT) continue;
+    for (int n = 0; n < p->b && p->u.s[n]; n++) {
+      uint8_t ch = (uint8_t)p->u.s[n];
+      if (!glyph_of(fonts[p->f], ch)) {
+        snprintf(out, len, "0x%02x in \"%.*s\" (font %d)", ch, p->b, p->u.s, p->f);
+        return 1;
+      }
+    }
+  }
+  return 0;
 }
 
 int dt_gfx_text_overlap(char *out, int len) {

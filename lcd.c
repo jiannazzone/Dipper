@@ -54,8 +54,9 @@
  #undef __USE_DISPLAY_DMA_RX__
 #endif
 
-// LCD display buffer
-pixel_t spi_buffer[SPI_BUFFER_SIZE];
+// LCD display buffer. Word-aligned: the display list (pointers), FatFs and
+// the calibration page are built in it, and the M0 faults on unaligned words
+pixel_t spi_buffer[SPI_BUFFER_SIZE] __attribute__((aligned(4)));
 // Default foreground & background colors
 pixel_t foreground_color = 0;
 pixel_t background_color = 0;
@@ -339,18 +340,6 @@ enum {
 //******************************************************************************
 // Low level Display driver functions
 //******************************************************************************
-// Used only in double buffer mode
-#ifndef lcd_get_cell_buffer
-#define LCD_BUFFER_1    0x01
-#define LCD_DMA_RUN     0x02
-static uint8_t LCD_dma_status = 0;
-
-// Return free buffer for render
-pixel_t *lcd_get_cell_buffer(void) {
-  return &spi_buffer[(LCD_dma_status&LCD_BUFFER_1) ? SPI_BUFFER_SIZE/2 : 0];
-}
-#endif
-
 // Disable inline for this function
 static void lcd_send_command(uint8_t cmd, uint16_t len, const uint8_t *data) {
 // Uncomment on low speed SPI (possible get here before previous tx complete)
@@ -543,36 +532,27 @@ void lcd_set_flip(bool flip) {
 }
 
 // Wait completion before next data send
-#ifndef lcd_bulk_finish
 void lcd_bulk_finish(void) {
   dmaChannelWaitCompletion(LCD_DMA_TX);  // Wait DMA
 //while (SPI_IN_TX_RX(LCD_SPI));         // Wait tx
 }
-#endif
 
-static void lcd_bulk_buffer(int x, int y, int w, int h, pixel_t *buffer) {
+// Send buf to a region. With DMA it returns at once: buf must stay as it is
+// until lcd_bulk_finish() (the next lcd_setWindow() waits for it too)
+void lcd_bulk_start(int x, int y, int w, int h, const pixel_t *buf) {
   lcd_setWindow(x, y, w, h, LCD_RAMWR);
 #ifdef __USE_DISPLAY_DMA__
-  dmaChannelSetMemory(LCD_DMA_TX, buffer);
+  dmaChannelSetMemory(LCD_DMA_TX, buf);
   dmaChannelSetTransactionSize(LCD_DMA_TX, w * h);
   dmaChannelSetMode(LCD_DMA_TX, txdmamode | LCD_DMA_MODE | STM32_DMA_CR_MINC | STM32_DMA_CR_EN);
 #else
-  spi_TxBuffer((uint8_t *)buffer, w * h * sizeof(pixel_t));
+  spi_TxBuffer((const uint8_t *)buf, w * h * sizeof(pixel_t));
 #endif
-
 }
-
-// Copy part of spi_buffer to region, no wait completion after if buffer count !=1
-#ifndef lcd_bulk_continue
-void lcd_bulk_continue(int x, int y, int w, int h) {
-  lcd_bulk_buffer(x, y, w, h, lcd_get_cell_buffer());  // Send new cell data
-  LCD_dma_status^=LCD_BUFFER_1;                        // Switch buffer
-}
-#endif
 
 // Copy spi_buffer to region, wait completion after
 void lcd_bulk(int x, int y, int w, int h) {
-  lcd_bulk_buffer(x, y, w, h, spi_buffer);  // Send data
+  lcd_bulk_start(x, y, w, h, spi_buffer);   // Send data
   lcd_bulk_finish();                        // Wait
 }
 
