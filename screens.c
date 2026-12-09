@@ -16,6 +16,13 @@
 #include "bands.h"
 #include "cal_check.h"
 
+#ifndef DIPPER_SIM
+// Size over speed, as in ui.c: building a display list is a small part of a
+// frame (drawing the strips and sending them take the time). -O2 here cost
+// about 3.9 KB of flash and 80 bytes of the sweep thread's stack.
+#pragma GCC optimize ("Os")
+#endif
+
 // Themes (doc/ui-plan.md, Visual system): Dark, Daylight, Night red
 typedef struct {
   dt_color_t bg, fg, dim, panel, key, accent, accent_fg, good, ok, high, grid, band, warn_bg, sel;
@@ -93,7 +100,6 @@ static void open_chip(uint8_t from);
 static int  help_for(uint8_t scr);       // the help topic of a screen, -1 none
 static void scan_begin(void);            // All-HF scan: sweep every HF band now
 static void open_pass(int grp, uint8_t from, int from_focus);   // calibrate bands in one pass
-static int  scan_n;                      // All-HF scan: its bands (HF)
 static int  text_wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, int lh, const char *s);
 
 static bool have_sweep;                  // measured[] holds a finished sweep
@@ -123,15 +129,29 @@ static float swr_at(int i) {
   return (1.0f + g) / (1.0f - g);
 }
 
+// The point of the lowest SWR (the first of equals); that SWR in *swr
+static int lowest_swr(int n, float *swr) {
+  int d = 0;
+  float best = swr_at(0);
+  for (int i = 1; i < n; i++) {
+    float w = swr_at(i);
+    if (w < best) { best = w; d = i; }
+  }
+  if (swr) *swr = best;
+  return d;
+}
+
 static int chart_x(int i, int n) { return CHART_X + i * (CHART_W - 1) / (n - 1); }
 static int chart_y(float swr) {          // SWR 1 at the bottom, SWR_TOP and over at the top
   if (swr > SWR_TOP) swr = SWR_TOP;
   return CHART_Y + 1 + (int)((1.0f - (swr - 1.0f) / (SWR_TOP - 1.0f)) * (CHART_H - 3) + 0.5f);
 }
+// Where frequency f is on the chart: on chart_x()'s scale, f0 its first
+// point and f1 its last
 static int chart_x_freq(uint32_t f, uint32_t f0, uint32_t f1) {
   if (f <= f0) return CHART_X;
-  if (f >= f1) return CHART_X + CHART_W;
-  return CHART_X + (int)((float)(f - f0) * CHART_W / (float)(f1 - f0) + 0.5f);
+  if (f >= f1) return CHART_X + CHART_W - 1;
+  return CHART_X + (int)((float)(f - f0) * (CHART_W - 1) / (float)(f1 - f0) + 0.5f);
 }
 
 // "14.06", "5.3305", "1240": MHz with the zeros at the end dropped
@@ -193,15 +213,14 @@ static void chart_freq_axis(uint32_t f0, uint32_t f1) {
   int px = (int)(step * CHART_W / span);             // ticks this far apart
   int every = 5;                                      // label every 1st, 2nd or 5th tick
   char s[16];
-  for (int k = 0; k < 3; k++) {
-    int widest = 0;
-    for (uint64_t f = first; f <= f1; f += step) {
-      fmt_mhz_short(s, sizeof s, (uint32_t)f);
-      int w = dt_text_width(&dt_font_tiny, s);
-      if (w > widest) widest = w;
-    }
-    if (px * m125[k] >= widest + 8) { every = m125[k]; break; }
+  int widest = 0;
+  for (uint64_t f = first; f <= f1; f += step) {
+    fmt_mhz_short(s, sizeof s, (uint32_t)f);
+    int w = dt_text_width(&dt_font_tiny, s);
+    if (w > widest) widest = w;
   }
+  for (int k = 0; k < 3; k++)
+    if (px * m125[k] >= widest + 8) { every = m125[k]; break; }
   int last_r = -100;
   for (uint64_t f = first; f <= f1; f += step) {
     int x = chart_x_freq((uint32_t)f, f0, f1);
@@ -286,10 +305,16 @@ static void main_build(void) {
   chart_top = UI_COMPACT() ? CHART_Y_COMPACT : CHART_Y_FULL;
   bool details = !UI_COMPACT();
 
-  // Details: R + jX, 2:1 width, return loss; or what an open means
+  // Details: R + jX, 2:1 width, return loss; or what an open means (in
+  // Compact, where the chart starts at the details' place, in a chart corner)
+  const char *dip_note = NULL;
+  int dip_side = 0;
   if (have_sweep && open) {
-    dt_text(10, 98, &dt_font_head, C_OK, DT_LEFT, "Nothing on PORT 1?");
-    dt_text(10, 120, &dt_font_small, C_DIM, DT_LEFT, "SWR is over 10 across the sweep");
+    if (details) {
+      dt_text(10, 98, &dt_font_head, C_OK, DT_LEFT, "Nothing on PORT 1?");
+      dt_text(10, 120, &dt_font_small, C_DIM, DT_LEFT, "SWR is over 10 across the sweep");
+    } else
+      dip_note = "Nothing on PORT 1?";
   } else if (have_sweep && details) {
     static const char *const label[3] = {"R + jX", "2:1 width", "Return loss"};
     for (int r = 0; r < 3; r++) dt_text(10, 94 + r * 16, &dt_font_body, C_DIM, DT_LEFT, label[r]);
@@ -323,8 +348,6 @@ static void main_build(void) {
   // Dip line: where the dip is, relative to the sweep and the band. Compact
   // has no line: a dip out of the band or the sweep goes in the chart's top
   // corner on its side instead (dip_side -1 left, 1 right), where to move it
-  const char *dip_note = NULL;
-  int dip_side = 0;
   if (have_sweep && !open) {
     uint32_t fd = getFrequency(dip);
     if (flat) plot_printf(s, sizeof s, "No dip: flat across the sweep");
@@ -349,7 +372,7 @@ static void main_build(void) {
   // Chart: the band shaded, a dashed 2:1 line, the SWR, the dip dot, the marker
   if (band) {
     int bx = chart_x_freq(band->lo, f0, f1);
-    dt_rect(bx, CHART_Y, chart_x_freq(band->hi, f0, f1) - bx, CHART_H, C_BAND);
+    dt_rect(bx, CHART_Y, chart_x_freq(band->hi, f0, f1) + 1 - bx, CHART_H, C_BAND);
   }
   // SWR lines and their labels left of the chart: 2 dashed, the others dotted
   static const float grid_swr[4] = {1.5f, 2.0f, 2.5f, SWR_TOP};
@@ -508,10 +531,10 @@ static void tile(int x, int y, int w, int h, bool focused) {
   if (focused) dt_frame(x, y, w, h, 2, C_ACCENT);
 }
 
-// The table's bands in group g: their indices, n of them
-static int bands_in(int g, uint8_t *idx) {
+// The table's bands in group g: their indices, n of them (max at most)
+static int bands_in(int g, uint8_t *idx, int max) {
   int n = 0;
-  for (int i = 0; i < band_count; i++)
+  for (int i = 0; i < band_count && n < max; i++)
     if (band_table[i].group == g) idx[n++] = i;
   return n;
 }
@@ -524,7 +547,7 @@ static void groups_build(void) {
     tile(x, y, TILE_W, GROUP_H, g == focus);
     dt_text(x + 10, y + 12, &dt_font_head, C_FG, DT_LEFT, group_name[g]);
     // Its bands, wrapped to the tile: "160m, 80m, 60m, ..."
-    uint8_t idx[16]; int n = bands_in(g, idx), ly = y + 38;
+    uint8_t idx[16]; int n = bands_in(g, idx, sizeof idx), ly = y + 38;
     char line[40] = "";
     for (int k = 0; k <= n; k++) {
       char next[40];
@@ -563,7 +586,7 @@ static void band_tile_pos(int k, int *x, int *y) {
 
 static void bands_build(void) {
   char s[40], a[16], b[16];
-  uint8_t idx[16]; int n = bands_in(group, idx);
+  uint8_t idx[16]; int n = bands_in(group, idx, sizeof idx);
   dt_gfx_begin(C_BG);
   plot_printf(s, sizeof s, picker_for == PICK_TUNE ? "Tune: %s bands" : picker_for == PICK_CAL ? "Calibrate: %s" : "%s bands",
               group_name[group]);
@@ -585,7 +608,7 @@ static void bands_build(void) {
 }
 
 static void pick_band(int k) {
-  uint8_t idx[16]; bands_in(group, idx);
+  uint8_t idx[16]; bands_in(group, idx, sizeof idx);
   if (picker_for == PICK_TUNE) { tune_open_band(&band_table[idx[k]]); return; }
   if (picker_for == PICK_CAL) {                    // the wizard for it; back or done: the picker
     uint32_t a, z; band_sweep(&band_table[idx[k]], &a, &z);
@@ -602,7 +625,7 @@ static void pick_band(int k) {
 }
 
 static void bands_input(const ui_event_t *e) {
-  uint8_t idx[16]; int n = bands_in(group, idx);
+  uint8_t idx[16]; int n = bands_in(group, idx, sizeof idx);
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, n); break;
     case UI_EV_PUSH: pick_band(focus); return;
@@ -874,8 +897,12 @@ static void cal_hub_input(const ui_event_t *e) {
 // calibration is then lost if the pass stops part-way), or in the slot of
 // the calibration saved longest ago. The screen says so before it starts.
 #define PASS_MAX     24
-#define PASS_POINTS  SWEEP_POINTS_MAX   // measured at 101, staged at every other: 51
-_Static_assert(SWEEP_POINTS_MAX - 1 == 2 * (CAL_STORE_POINTS - 1), "staged points are every other measured one");
+#define PASS_POINTS  SWEEP_POINTS_MAX   // a band's sweep, saved with its calibration
+// Each part is measured at the stored points only: CAL_STORE_POINTS over the
+// band's range are the same frequencies as every other of PASS_POINTS (see
+// getFrequency()), so the error terms land on the band's sweep as if measured
+// at 101, in half the time
+_Static_assert(PASS_POINTS - 1 == 2 * (CAL_STORE_POINTS - 1), "stored points are every other point of a band's sweep");
 static uint8_t pass_band[PASS_MAX];      // band_table indices, one per sweep range
 static int8_t  pass_slot[PASS_MAX];      // where each band is staged, then saved
 static int8_t  pass_old[PASS_MAX];       // its calibration before, -1 none (erased when the new one is in)
@@ -889,11 +916,20 @@ static int     pass_saved;               // bands calibrated, at the end
 static uint8_t pass_from;                // the hub, or All-HF scan (its prompt or results)
 static int     pass_from_focus;
 static freq_t  pass_ret_f0, pass_ret_f1; // the range swept before
+static uint16_t pass_ret_points;         // and its points (a part is measured at CAL_STORE_POINTS)
 static float   pass_raw[CAL_STORE_POINTS][2], pass_open[CAL_STORE_POINTS][2];
+
+// Back to the range swept before: its points first, as select_range() keeps
+// them for a range with no calibration
+static void pass_return_range(void) {
+  sweep_points = pass_ret_points;
+  select_range(pass_ret_f0, pass_ret_f1);         // its calibration loaded, if it has one
+}
 
 static void open_pass(int grp, uint8_t from, int from_focus) {
   pass_grp = grp; pass_from = from; pass_from_focus = from_focus;
   pass_ret_f0 = getFrequency(0); pass_ret_f1 = getFrequency(sweep_points - 1);
+  pass_ret_points = sweep_points;
   pass_n = 0;
   for (int i = 0; i < band_count && pass_n < PASS_MAX; i++) {
     if (grp >= 0 && band_table[i].group != grp) continue;
@@ -931,7 +967,7 @@ static void open_pass(int grp, uint8_t from, int from_focus) {
 }
 
 static void pass_leave(bool done) {
-  select_range(pass_ret_f0, pass_ret_f1);         // the range swept before, its calibration loaded
+  pass_return_range();
   have_sweep = false;
   if (done && (pass_from == SCR_SCAN || pass_from == SCR_SCAN_PROMPT)) scan_begin();
   else go(pass_from, pass_from_focus);
@@ -951,7 +987,7 @@ static void pass_finish(void) {
     if (pass_old[k] >= 0 && pass_old[k] != pass_slot[k]) caldata_erase(pass_old[k]);
     pass_saved++;
   }
-  select_range(pass_ret_f0, pass_ret_f1);
+  pass_return_range();
   have_sweep = false;
   go(SCR_PASS_DONE, 0);
 }
@@ -970,8 +1006,8 @@ static void pass_measure(void) {
     pass_busy = true;
     ui_draw_now();                                 // "Measuring 40m, 4 of 10..."
     uint32_t a, z; band_sweep(&band_table[pass_band[pass_at]], &a, &z);
-    cal_measure_raw(a, z, PASS_POINTS, type);
-    for (int k = 0; k < CAL_STORE_POINTS; k++) { pass_raw[k][0] = cal_data[type][2 * k][0]; pass_raw[k][1] = cal_data[type][2 * k][1]; }
+    cal_measure_raw(a, z, CAL_STORE_POINTS, type);
+    memcpy(pass_raw, cal_data[type], sizeof pass_raw);
     const float (*open)[2] = NULL;                 // against this band's OPEN, once it is in
     if (pass_part > 0 && pass_slot[pass_at] >= 0 && caldata_staged(pass_slot[pass_at], a, z, CAL_OPEN, pass_open) == 0)
       open = (const float (*)[2])pass_open;
@@ -1159,7 +1195,7 @@ static void scan_begin(void) {
 }
 
 static void open_scan(void) {
-  scan_n = bands_in(BAND_HF, scan_band);
+  scan_n = bands_in(BAND_HF, scan_band, SCAN_MAX);
   scan_at = scan_n;                                 // not scanning yet
   scan_ret_f0 = getFrequency(0); scan_ret_f1 = getFrequency(sweep_points - 1);
   scan_n_bare = 0;
@@ -1174,9 +1210,7 @@ static void open_scan(void) {
 
 // A sweep of band scan_at is in: note its best SWR, sweep the next band
 static void scan_sweep_done(void) {
-  int n = sweep_points, d = 0;
-  for (int i = 1; i < n; i++) if (swr_at(i) < swr_at(d)) d = i;
-  scan_swr[scan_at] = swr_at(d);
+  int d = lowest_swr(sweep_points, &scan_swr[scan_at]);
   scan_freq[scan_at] = getFrequency(d);
   scan_nocal[scan_at] = !(cal_status & CALSTAT_APPLY);
   if (++scan_at < scan_n) scan_sweep_band(scan_at);
@@ -1342,7 +1376,10 @@ static void settings_change(int r) {
     case 2: config._ui_flags ^= 8; break;
     case 3: open_chip(SCR_SETTINGS); return;          // the chip page, with its check
     case 4: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
-    case 5: ui_touch_cal_exec(); break;                // its own screens, landscape, then back here
+    case 5:                                            // its own screens, then back here
+      if (ui_touch_cal_exec()) break;
+      request_to_redraw(REDRAW_CLRSCR);                // skipped: nothing to save
+      return;
     case 6: go(SCR_ABOUT, 0); return;
   }
   config_save();
@@ -1703,8 +1740,7 @@ static void tune_move(int dir, int steps) {
 static void tune_sweep_done(void) {
   int n = sweep_points;
   if (tune_finding) {
-    int d = 0;
-    for (int i = 1; i < n; i++) if (swr_at(i) < swr_at(d)) d = i;
+    int d = lowest_swr(n, NULL);
     tune_f = (getFrequency(d) + 500) / 1000 * 1000;  // whole kHz
     if (tune_f < tune_lo) tune_f = tune_lo;
     if (tune_f > tune_hi) tune_f = tune_hi;
@@ -1960,7 +1996,7 @@ static void help_index_input(const ui_event_t *e) {
 static void go(uint8_t scr, int f) {
   if (scr == SCR_BANDS && f < 0) {
     const band_t *on = band_of_sweep(getFrequency(0), getFrequency(sweep_points - 1));
-    uint8_t idx[16]; int n = bands_in(group, idx);
+    uint8_t idx[16]; int n = bands_in(group, idx, sizeof idx);
     f = 0;
     for (int k = 0; k < n; k++) if (&band_table[idx[k]] == on) f = k;
   }

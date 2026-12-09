@@ -73,9 +73,12 @@ int caldata_find(freq_t start, freq_t stop, bool exact) {
 void select_range(freq_t start, freq_t stop) {                  // as main.c
   int c = caldata_find(start, stop, true);
   if (c < 0) c = caldata_find(start, stop, false);
-  if (c >= 0) { sim_cal_status = CALSTAT_APPLY; sim_cal_f0 = sim_slot[c].a; sim_cal_f1 = sim_slot[c].z; }
-  else sim_cal_status = 0;
-  f_start = start; f_stop = stop; sim_sweep_points = SWEEP_POINTS_MAX;
+  if (c >= 0) {                                   // its calibration, and the points saved with it
+    sim_cal_status = CALSTAT_APPLY; sim_cal_f0 = sim_slot[c].a; sim_cal_f1 = sim_slot[c].z;
+    sim_sweep_points = SWEEP_POINTS_MAX;
+  } else
+    sim_cal_status = 0;                           // the points kept
+  f_start = start; f_stop = stop;
 }
 int caldata_slot_free(uint32_t taken) {
   for (int i = 0; i < SIM_SLOTS; i++) if (!(taken & (1u << i)) && !sim_valid(i)) return i;
@@ -214,9 +217,9 @@ static uint8_t frame[DT_LCD_H][DT_LCD_W][3];
 // pointers. The H's limit on text is checked in shot().
 static uint8_t gfx_mem[8192];
 _Static_assert(SCREEN_TEXT_ROOM > 0 && SCREEN_TEXT_ROOM <= DT_TEXT_POOL, "SCREEN_TEXT_ROOM");
-static uint16_t strip[DT_LCD_W];
+static uint16_t strip[2][DT_LCD_W];          // two, as ui.c: one drawn while the other is sent
 
-static void flush(int y, int h, const uint16_t *buf) {
+static uint16_t *flush(int y, int h, const uint16_t *buf) {
   for (int r = 0; r < h; r++)
     for (int c = 0; c < DT_LCD_W; c++) {
       uint16_t v = buf[r * DT_LCD_W + c];
@@ -225,6 +228,7 @@ static void flush(int y, int h, const uint16_t *buf) {
       frame[y + r][c][1] = ((v >> 5) & 63) << 2 | ((v >> 9) & 3);
       frame[y + r][c][2] = (v & 31) << 3 | ((v >> 2) & 7);
     }
+  return buf == strip[0] ? strip[1] : strip[0];
 }
 
 static uint32_t crc_table[256];
@@ -273,7 +277,7 @@ static int fails, frames;
 static void shot(const char *name) {
   dt_gfx_set_memory(gfx_mem, sizeof gfx_mem);
   screen_build();
-  dt_gfx_render(0, DT_LCD_H, strip, DT_LCD_W, flush);
+  dt_gfx_render(0, DT_LCD_H, strip[0], DT_LCD_W, flush);
   char path[256], why[200];
   snprintf(path, sizeof path, "%s/%s.png", out_dir, name);
   write_png(path);
@@ -283,6 +287,7 @@ static void shot(const char *name) {
   if (dt_gfx_overflow()) fails++;
   if (ntx > SCREEN_TEXT_ROOM) { printf("  FAIL text: %d bytes, the H has room for %d\n", ntx, SCREEN_TEXT_ROOM); fails++; }
   if (dt_gfx_text_overlap(why, sizeof why)) { printf("  FAIL text overlap: %s\n", why); fails++; }
+  if (dt_gfx_missing_glyph(why, sizeof why)) { printf("  FAIL missing glyph: %s\n", why); fails++; }
   frames++;
 }
 
@@ -306,6 +311,13 @@ static void band_again(void) {
 int main(int argc, char **argv) {
   if (argc > 1) out_dir = argv[1];
   mkdir("build", 0755); mkdir(out_dir, 0755);
+
+  // The band picker has room for 10 tiles a group (and All-HF scan for 12 HF bands)
+  for (int g = 0; g < 4; g++) {
+    int n = 0;
+    for (int i = 0; i < band_count; i++) n += band_table[i].group == g;
+    if (n > 10) { printf("  FAIL group %d has %d bands: the band picker shows 10\n", g, n); fails++; }
+  }
 
   sim_cal_band("20m"); sim_cal_band("2m"); sim_cal_band("70cm"); sim_cal_band("GMRS/FRS");
   sim_put(ALL_HF_START, ALL_HF_STOP);
@@ -568,6 +580,8 @@ int main(int argc, char **argv) {
   shot("89f-main-compact-dip-below-sweep");
   sweep_antenna(14.60e6, 44, 20);                     // dip above the sweep, top right
   shot("89g-main-compact-dip-above-sweep");
+  sweep_constant(0.999, 0.0);                         // nothing connected: said in a chart corner
+  shot("89h-main-compact-nothing-connected");
   config._ui_flags = 0;
 
   // First boot: welcome, touch calibration, a missed check, again, the chip
@@ -746,6 +760,18 @@ int main(int argc, char **argv) {
     ev(UI_EV_PUSH, 0, 0, 0, 0);                       // DONE: the hub
     shot("136-hub-all-calibrated");
     ev(UI_EV_HOLD, 0, 0, 0, 0);
+
+    // A pass stopped after a part goes back to the range before with its
+    // points, not the CAL_STORE_POINTS a part is measured at
+    select_range(200000000, 210000000);               // no calibration covers it
+    screen_init(false);
+    menu_tap(M_CAL);
+    ev(UI_EV_TAP, 0, 0, 120, 32 + 22);                // Every band
+    sim_part = CAL_OPEN; ev(UI_EV_PUSH, 0, 0, 0, 0);  // the OPEN on every band
+    ev(UI_EV_HOLD, 0, 0, 0, 0);                       // stop
+    if (f_start != 200000000 || sim_sweep_points != SWEEP_POINTS_MAX) {
+      printf("  FAIL after a stopped pass: %.0f Hz, %d points\n", f_start, sim_sweep_points); fails++;
+    }
   }
 
   printf("%d frames in %s, %d failed checks\n", frames, out_dir, fails);

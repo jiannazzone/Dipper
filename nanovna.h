@@ -249,7 +249,6 @@ void generator_test(int8_t db[3][GEN_TEST_POINTS]);
 #define SWEEP_ENABLE  0x01
 #define SWEEP_ONCE    0x02
 #define SWEEP_BINARY  0x08
-#define SWEEP_UI_MODE 0x80
 
 extern  uint8_t sweep_mode;
 extern const char *info_about[];
@@ -265,7 +264,7 @@ extern const char *info_about[];
 #define DELAY_BANDCHANGE         US2ST(5000)   // 2 Band changes need set additional delay after reset PLL
 #define DELAY_CHANNEL_CHANGE     US2ST( 100)   // 3 Switch channel delay
 #define DELAY_SWEEP_START        US2ST( 100)   // 4 Delay at sweep start
-// Delay after before/after set new PLL values in ms
+// Delay before / after setting new PLL values, in us
 #define DELAY_RESET_PLL_BEFORE            0    // 5    0 (0 for disabled)
 #define DELAY_RESET_PLL_AFTER          4000    // 6 4000 (0 for disabled)
 
@@ -533,17 +532,6 @@ static inline void request_to_redraw(uint16_t mask) {redraw_request|= mask;}
 /*
  * ili9341.c
  */
-// Set display buffers count for cell render (if use 2 and DMA, possible send data and prepare new in some time)
-#ifdef __USE_DISPLAY_DMA__
-// Cell size = sizeof(spi_buffer), but need wait while cell data send to LCD
-//#define DISPLAY_CELL_BUFFER_COUNT     1
-// Cell size = sizeof(spi_buffer)/2, while one cell send to LCD by DMA, CPU render to next cell
-#define DISPLAY_CELL_BUFFER_COUNT     2
-#else
-// Always one if no DMA mode
-#define DISPLAY_CELL_BUFFER_COUNT     1
-#endif
-
 // Custom display driver panel definitions for ILI9341
 // LCD touch settings
 #define DEFAULT_TOUCH_CONFIG {530, 795, 3460, 3350}    // 2.8 inch LCD panel
@@ -562,9 +550,6 @@ typedef uint8_t pixel_t;
 #define RGBHEX(hex)    ( (((hex)&0xE00000)>>16) | (((hex)&0x00E000)>>11) | (((hex)&0x0000C0)>>6) )
 #define HEXRGB(hex)    ( (((hex)<<16)&0xE00000) | (((hex)<<11)&0x00E000) | (((hex)<<6)&0x0000C0) )
 #define LCD_PIXEL_SIZE        1
-// Cell size, depends from spi_buffer size, CELLWIDTH*CELLHEIGHT*sizeof(pixel) <= sizeof(spi_buffer)
-#define CELLWIDTH  (64/DISPLAY_CELL_BUFFER_COUNT)
-#define CELLHEIGHT (64)
 #endif
 
 // For 16 bit color displays pixel data definitions
@@ -576,17 +561,11 @@ typedef uint16_t pixel_t;
 #define RGBHEX(hex) ( (((hex)&0x001c00)<<3) | (((hex)&0x0000f8)<<5) | (((hex)&0xf80000)>>16) | (((hex)&0x00e000)>>13) )
 #define HEXRGB(hex) ( (((hex)>>3)&0x001c00) | (((hex)>>5)&0x0000f8) | (((hex)<<16)&0xf80000) | (((hex)<<13)&0x00e000) )
 #define LCD_PIXEL_SIZE        2
-// Cell size, depends from spi_buffer size, CELLWIDTH*CELLHEIGHT*sizeof(pixel) <= sizeof(spi_buffer)
-#define CELLWIDTH  (64/DISPLAY_CELL_BUFFER_COUNT)
-#define CELLHEIGHT (32)
 #endif
 
-// Define size of screen buffer in pixel_t (need for cell w * h * count)
-#define SPI_BUFFER_SIZE             (CELLWIDTH * CELLHEIGHT * DISPLAY_CELL_BUFFER_COUNT)
-
-#ifndef SPI_BUFFER_SIZE
-#error "Define LCD pixel format"
-#endif
+// spi_buffer, in pixels: the strips sent to the LCD and the display list
+// (ui.c), a flash page of calibration slots (cal_store.c), FatFs's buffers
+#define SPI_BUFFER_SIZE             2048
 
 enum {
   LCD_BG_COLOR = 0,       // background
@@ -618,18 +597,10 @@ typedef struct {
 #define _BMP32(d)  (((d)>>24)&0xFF), (((d)>>16)&0xFF), (((d)>>8)&0xFF), ((d)&0xFF)
 
 void lcd_init(void);
-void lcd_bulk(int x, int y, int w, int h);
+void lcd_bulk(int x, int y, int w, int h);              // send spi_buffer to a region, and wait
+void lcd_bulk_start(int x, int y, int w, int h, const pixel_t *buf);  // send buf, no wait (DMA)
+void lcd_bulk_finish(void);                             // wait until it is sent (lcd_setWindow also does)
 void lcd_fill(int x, int y, int w, int h);
-
-#if DISPLAY_CELL_BUFFER_COUNT == 1
-#define lcd_get_cell_buffer()             spi_buffer
-#define lcd_bulk_continue                 lcd_bulk
-#define lcd_bulk_finish()                 {}
-#else
-pixel_t *lcd_get_cell_buffer(void);                     // get buffer for cell render
-void lcd_bulk_continue(int x, int y, int w, int h);     // send data to display, in DMA mode use it, no wait DMA complete
-void lcd_bulk_finish(void);                             // wait DMA complete (need call at end)
-#endif
 
 void lcd_set_foreground(uint16_t fg_idx);
 void lcd_set_background(uint16_t bg_idx);

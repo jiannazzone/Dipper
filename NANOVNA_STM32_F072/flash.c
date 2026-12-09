@@ -19,12 +19,12 @@
  * Boston, MA 02110-1301, USA.
  */
 
+// Test BSY alone: EOP stays set after the first operation (nothing clears
+// it), so comparing the whole SR with BSY stopped waiting from then on.
 static inline void flash_wait_for_last_operation(void)
 {
-  while (FLASH->SR == FLASH_SR_BSY) {
-    //WWDG->CR = WWDG_CR_T;
-  }
-//  return FLASH->SR;
+  while (FLASH->SR & FLASH_SR_BSY)
+    ;
 }
 
 static void flash_erase_page0(uint32_t page_address)

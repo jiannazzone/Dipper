@@ -20,21 +20,21 @@
  */
 
 /*
- * Dipper input layer: jog switch, resistive touch panel, touch calibration,
- * and a portrait test screen drawn with dt_gfx. NanoVNA-D's
- * landscape menus, keypads and file browser have been removed; the portrait
- * UI (doc/ui-plan.md) replaces the test screen.
+ * Dipper input layer: jog switch, resistive touch panel and touch
+ * calibration, turned into screen events for screens.c, and drawing the
+ * screens it builds (dt_gfx). NanoVNA-D's landscape menus, keypads and file
+ * browser have been removed.
  */
 
 #include "nanovna.h"
 #include "hal.h"
 #include "screens.h"
 #include <string.h>
+#include <stdlib.h>
 
 // Screen orientation. dt_gfx screens are portrait with the ports on top
 // (rotation 1, MADCTL MY on the ILI9341); 'config flip 1' turns them over.
-// Touch calibration and the touch test still draw landscape
-// with lcd.c's own text.
+// The touch test ('touchtest') still draws landscape with lcd.c's own text.
 #define UI_ROT_PORTRAIT       1
 #define UI_ROT_PORTRAIT_FLIP  3
 
@@ -77,6 +77,9 @@ uint16_t redraw_request = REDRAW_ALL;
 
 // Touch calibration targets: this far in from the corners (screens.c draws them)
 #define CALIBRATION_OFFSET TOUCH_CAL_OFFSET
+// The least distance between the two targets' raw readings, on each axis. They
+// read about 2500 to 3000 apart (DEFAULT_TOUCH_CONFIG): near opposite corners.
+#define TOUCH_CAL_MIN_SPAN 1000
 
 //*******************************************************************************
 // Jog switch
@@ -299,7 +302,13 @@ bool ui_touch_cal_exec(void) {
 #ifdef __FLIP_DISPLAY__
   if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) {p1 = 2, p2 = 0;}
 #endif
-  bool done = touch_cal_point(0, &config._touch_cal[p1]) && touch_cal_point(1, &config._touch_cal[p2]);
+  // Two taps at about the same place (one target tapped twice) would make
+  // ui_touch_position() divide by zero, or nearly: the targets again
+  const int16_t *t = config._touch_cal;
+  bool done;
+  do
+    done = touch_cal_point(0, &config._touch_cal[p1]) && touch_cal_point(1, &config._touch_cal[p2]);
+  while (done && (abs(t[2] - t[0]) < TOUCH_CAL_MIN_SPAN || abs(t[3] - t[1]) < TOUCH_CAL_MIN_SPAN));
   if (!done) memcpy(config._touch_cal, before, sizeof before);
   screen_touch_target(-1);
   request_to_redraw(REDRAW_ALL);
@@ -382,17 +391,20 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
 //*******************************************************************************
 // Rendering the screen (screens.c builds it)
 //*******************************************************************************
-// spi_buffer holds the strip being sent (its first rows) and the display list
-// (the rest). FatFs also keeps its buffers there, but only between frames.
-// One row at a time, as on DipStick-H: the display list then costs no RAM.
+// spi_buffer holds two strips (its first rows) and the display list (the
+// rest): one strip is drawn while DMA sends the other. FatFs also keeps its
+// buffers there, but only between frames. A row a strip, as on DipStick-H:
+// the display list then costs no RAM.
 #define UI_STRIP_ROWS 1
-#define UI_GFX_MEMORY ((SPI_BUFFER_SIZE - UI_STRIP_ROWS * DT_LCD_W) * sizeof(pixel_t))
+#define UI_STRIP      (UI_STRIP_ROWS * DT_LCD_W)
+#define UI_GFX_MEMORY ((SPI_BUFFER_SIZE - 2 * UI_STRIP) * sizeof(pixel_t))
 _Static_assert(UI_GFX_MEMORY >= DT_GFX_MIN_MEMORY + 256, "spi_buffer has no room for the display list");
 _Static_assert(UI_GFX_MEMORY == SCREEN_GFX_MEMORY, "update SCREEN_GFX_MEMORY in screens.h");
 
-static void ui_flush(int y, int h, const uint16_t *buf) {
-  (void)buf;                    // buf is spi_buffer, which lcd_bulk() sends
-  lcd_bulk(0, y, DT_LCD_W, h);
+// Start sending this strip and draw the next one into the other
+static uint16_t *ui_flush(int y, int h, const uint16_t *buf) {
+  lcd_bulk_start(0, y, DT_LCD_W, h, buf);
+  return buf == spi_buffer ? &spi_buffer[UI_STRIP] : spi_buffer;
 }
 
 //*******************************************************************************
@@ -483,10 +495,11 @@ void ui_draw(void) {
   if (screen_battery_changed()) r |= REDRAW_BATTERY;
   if (!(r & (REDRAW_CLRSCR | REDRAW_PLOT | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY)))
     return;
-  dt_gfx_set_memory(&spi_buffer[UI_STRIP_ROWS * DT_LCD_W], UI_GFX_MEMORY);
+  dt_gfx_set_memory(&spi_buffer[2 * UI_STRIP], UI_GFX_MEMORY);
   screen_build();
   ui_set_portrait();
-  dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP_ROWS * DT_LCD_W, ui_flush);
+  dt_gfx_render(0, DT_LCD_H, spi_buffer, UI_STRIP, ui_flush);
+  lcd_bulk_finish();                              // the last strip is sent: spi_buffer is free
 }
 
 // Draw the screen now, before a long job in this thread (a calibration sweep)

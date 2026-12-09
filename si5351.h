@@ -81,6 +81,9 @@ void si5351_enable_output(void);
 void si5351_set_frequency_offset(int32_t offset);
 int  si5351_set_frequency(uint32_t freq, uint8_t drive_strength);
 void si5351_set_power(uint8_t drive_strength);
+// Generator chip band plans (config._band_mode): 0 Si5351, 1 MS5351, 2 SWC5351
+#define SI5351_BAND_MODES         3
+#define SI5351_BAND_MODE_DEFAULT  1     // MS5351: most new H units have it (first boot asks)
 void si5351_set_band_mode(uint16_t t);
 
 // Defug use functions

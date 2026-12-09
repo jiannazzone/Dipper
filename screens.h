@@ -23,8 +23,8 @@ enum {
 typedef struct { uint8_t type; int8_t dir; uint8_t steps; int16_t x, y; } ui_event_t;
 
 // Display-list memory on the H, in bytes: what spi_buffer has left beside
-// the strip (ui.c checks it). The simulator holds the screens to it.
-#define SCREEN_GFX_MEMORY 3616
+// the two strips (ui.c checks it). The simulator holds the screens to it.
+#define SCREEN_GFX_MEMORY 3136
 // Of which dt_strdup() text gets (the rest holds the primitives and points)
 #define SCREEN_TEXT_ROOM  (SCREEN_GFX_MEMORY - DT_MAX_PRIMS * DT_PRIM_BYTES - DT_MAX_POINTS * 2)
 
