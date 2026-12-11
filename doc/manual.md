@@ -81,7 +81,7 @@ come back to it. The battery is at the top right, as on the SWR screen.
 - **Tune:** one frequency, measured live.
 - **Calibrate:** every band, a group of bands, or one band.
 - **Settings:** theme, impedance, SWR screen, generator chip, jog direction,
-  touch calibration, About.
+  screen orientation, touch calibration, About.
 - **Help:** every help page.
 
 <br clear="right">
@@ -229,6 +229,9 @@ Tap a row, or push the jog on it, to change or open it. Changes save at once.
 - **Generator chip:** the oscillator chip's settings. **CHECK FOR ME** finds
   them, as at first boot.
 - **Jog direction:** which way up moves through lists and the marker.
+- **Screen:** Normal, or Flipped for an H whose screen is fitted upside down.
+  Flipped turns the picture over and swaps the jog and touch to match; the
+  touch calibration still holds.
 - **Touch calibration:** the two targets again.
 - **About:** Dipper's version and build, and the credits.
 

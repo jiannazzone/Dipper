@@ -458,7 +458,7 @@ enum {
   VNA_MODE_BACKUP,       // Made backup settings (save some settings after power off)
 #endif
 #ifdef __FLIP_DISPLAY__
-  VNA_MODE_FLIP_DISPLAY, // Flip display
+  VNA_MODE_FLIP_DISPLAY, // Flip display (Settings > Screen)
 #endif
 #ifdef __DIGIT_SEPARATOR__
   VNA_MODE_SEPARATOR,    // Comma or dot digit separator (0: dot, 1: comma)

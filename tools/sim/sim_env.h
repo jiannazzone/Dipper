@@ -61,7 +61,8 @@ void cal_compute_save(freq_t start, freq_t stop, uint16_t points, uint32_t id);
 typedef struct { uint16_t _vna_mode; uint8_t _band_mode, _ui_flags; } sim_config_t;
 extern sim_config_t config;
 #define VNA_MODE(idx)        (config._vna_mode & (1 << (idx)))
-#define VNA_MODE_JOG_REVERSE 6
+#define VNA_MODE_FLIP_DISPLAY 2
+#define VNA_MODE_JOG_REVERSE 5
 int  config_save(void);
 void si5351_set_band_mode(uint16_t t);
 bool ui_touch_cal_exec(void);

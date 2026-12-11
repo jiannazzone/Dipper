@@ -1336,23 +1336,27 @@ static void scan_prompt_input(const ui_event_t *e) {
 // Settings (#18): a tap or a jog push changes the row, saved straight away.
 // Touch calibration and About are the only pages under it.
 //*******************************************************************************
-#define SET_ROWS   7
-#define SET_ROW_H ((DT_H - TITLE_H) / SET_ROWS)   // 41 px for seven, as Help
+#if !defined(DIPPER_SIM) && !defined(__FLIP_DISPLAY__)
+#error "Settings > Screen needs __FLIP_DISPLAY__ (nanovna.h)"
+#endif
+enum { SET_THEME, SET_Z0, SET_SWR, SET_CHIP, SET_JOG, SET_SCREEN, SET_TOUCH, SET_ABOUT, SET_ROWS };
+#define SET_ROW_H ((DT_H - TITLE_H) / SET_ROWS)   // 36 px for eight: a heading and a note
 static const char *const set_label[SET_ROWS] = {"Theme", "Impedance", "SWR screen", "Generator chip", "Jog direction",
-                                                "Touch calibration", "About"};
+                                                "Screen", "Touch calibration", "About"};
 static const char *const set_note[SET_ROWS]  = {"for the light you are in", "reference for SWR and return loss",
                                                 "Compact: a taller chart, no details", "the chip on this board", "which way lists and the marker move",
-                                                "two targets, then back here", "version and credits"};
+                                                "Flipped: for a screen fitted upside down", "two targets, then back here", "version and credits"};
 static const char *const gen_name[3] = {"Si5351", "MS5351", "SWC5351"};
 
 static const char *set_value(int r) {
   switch (r) {
-    case 0: return theme_name[UI_THEME() < 3 ? UI_THEME() : 0];
-    case 1: return UI_Z0_75() ? "75 " DT_S_OHM : "50 " DT_S_OHM;
-    case 2: return UI_COMPACT() ? "Compact" : "Full";
-    case 3: return gen_name[config._band_mode < 3 ? config._band_mode : 0];
-    case 4: return VNA_MODE(VNA_MODE_JOG_REVERSE) ? "Up: next" : "Up: previous";
-    default: return DT_S_RSAQUO;
+    case SET_THEME:  return theme_name[UI_THEME() < 3 ? UI_THEME() : 0];
+    case SET_Z0:     return UI_Z0_75() ? "75 " DT_S_OHM : "50 " DT_S_OHM;
+    case SET_SWR:    return UI_COMPACT() ? "Compact" : "Full";
+    case SET_CHIP:   return gen_name[config._band_mode < 3 ? config._band_mode : 0];
+    case SET_JOG:    return VNA_MODE(VNA_MODE_JOG_REVERSE) ? "Up: next" : "Up: previous";
+    case SET_SCREEN: return VNA_MODE(VNA_MODE_FLIP_DISPLAY) ? "Flipped" : "Normal";
+    default:         return DT_S_RSAQUO;
   }
 }
 
@@ -1362,25 +1366,29 @@ static void settings_build(void) {
   for (int r = 0; r < SET_ROWS; r++) {
     int y = TITLE_H + r * SET_ROW_H;
     if (r == focus) { dt_rect(0, y, DT_W, SET_ROW_H, C_SEL); dt_rect(0, y, 3, SET_ROW_H, C_ACCENT); }
-    dt_text(14, y + 6, &dt_font_head, C_FG, DT_LEFT, set_label[r]);
-    dt_text(14, y + 27, &dt_font_small, C_DIM, DT_LEFT, set_note[r]);
-    dt_text(DT_W - 12, y + 9, &dt_font_bold, C_ACCENT, DT_RIGHT, set_value(r));
+    dt_text(14, y + 1, &dt_font_head, C_FG, DT_LEFT, set_label[r]);
+    dt_text(14, y + 20, &dt_font_small, C_DIM, DT_LEFT, set_note[r]);
+    dt_text(DT_W - 12, y + 4, &dt_font_bold, C_ACCENT, DT_RIGHT, set_value(r));
     dt_hline(0, y + SET_ROW_H - 1, DT_W, 1, C_PANEL);
   }
 }
 
 static void settings_change(int r) {
   switch (r) {
-    case 0: config._ui_flags = (config._ui_flags & ~3) | ((UI_THEME() + 1) % 3); break;
-    case 1: config._ui_flags ^= 4; break;
-    case 2: config._ui_flags ^= 8; break;
-    case 3: open_chip(SCR_SETTINGS); return;          // the chip page, with its check
-    case 4: config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
-    case 5:                                            // its own screens, then back here
+    case SET_THEME:  config._ui_flags = (config._ui_flags & ~3) | ((UI_THEME() + 1) % 3); break;
+    case SET_Z0:     config._ui_flags ^= 4; break;
+    case SET_SWR:    config._ui_flags ^= 8; break;
+    case SET_CHIP:   open_chip(SCR_SETTINGS); return;  // the chip page, with its check
+    case SET_JOG:    config._vna_mode ^= 1 << VNA_MODE_JOG_REVERSE; break;
+    // Turned over at the next frame: ui_draw() sets the rotation from this
+    // flag, and touch and the jog read it as they go. The touch calibration
+    // holds for both.
+    case SET_SCREEN: config._vna_mode ^= 1 << VNA_MODE_FLIP_DISPLAY; break;
+    case SET_TOUCH:                                    // its own screens, then back here
       if (ui_touch_cal_exec()) break;
       request_to_redraw(REDRAW_CLRSCR);                // skipped: nothing to save
       return;
-    case 6: go(SCR_ABOUT, 0); return;
+    case SET_ABOUT:  go(SCR_ABOUT, 0); return;
   }
   config_save();
   request_to_redraw(REDRAW_CLRSCR);
@@ -1441,7 +1449,7 @@ static void about_build(void) {
 
 static void about_input(const ui_event_t *e) {
   if (e->type == UI_EV_PUSH || e->type == UI_EV_HOLD || (e->type == UI_EV_TAP && title_back_hit(e)))
-    go(SCR_SETTINGS, 6);
+    go(SCR_SETTINGS, SET_ABOUT);
 }
 
 //*******************************************************************************
@@ -1558,7 +1566,7 @@ static void chip_choose(int r) {
   si5351_set_band_mode(r);
   config_save();
   if (chip_from == SCR_WELCOME) go(SCR_FIRST_CAL, 1);   // first boot: then the offer to calibrate
-  else go(SCR_SETTINGS, 3);
+  else go(SCR_SETTINGS, SET_CHIP);
 }
 
 // The check: each setting's reference level; the right one has no dropouts
@@ -1592,9 +1600,9 @@ static void chip_input(const ui_event_t *e) {
   switch (e->type) {
     case UI_EV_STEP: focus = list_step(focus, e, 4); break;
     case UI_EV_PUSH: if (focus == CHIP_CHECK) chip_check(); else chip_choose(focus); return;
-    case UI_EV_HOLD: if (chip_from != SCR_WELCOME) go(SCR_SETTINGS, 3); return;
+    case UI_EV_HOLD: if (chip_from != SCR_WELCOME) go(SCR_SETTINGS, SET_CHIP); return;
     case UI_EV_TAP:
-      if (chip_from != SCR_WELCOME && title_back_hit(e)) { go(SCR_SETTINGS, 3); return; }
+      if (chip_from != SCR_WELCOME && title_back_hit(e)) { go(SCR_SETTINGS, SET_CHIP); return; }
       if (e->y >= KEYS_Y) { chip_check(); return; }
       if (e->y >= CHIP_Y && e->y < CHIP_Y + 3 * CHIP_ROW_H) chip_choose((e->y - CHIP_Y) / CHIP_ROW_H);
       return;
@@ -1920,6 +1928,7 @@ static const char *const help_text[HELP_TOPICS] = {
   "Tap or push a row to change or open it. Saved at once.\n\n"
   "SWR screen: Compact drops the details for a taller chart.\n\n"
   "Generator chip: CHECK FOR ME finds it.\n\n"
+  "Screen: Flipped, if it shows upside down.\n\n"
   "Touch calibration: push to skip.",
 };
 
