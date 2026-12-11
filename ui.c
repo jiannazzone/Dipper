@@ -29,14 +29,19 @@
 #include "nanovna.h"
 #include "hal.h"
 #include "screens.h"
+#include "touch_map.h"
 #include <string.h>
 #include <stdlib.h>
 
 // Screen orientation. dt_gfx screens are portrait with the ports on top
-// (rotation 1, MADCTL MY on the ILI9341); 'config flip 1' turns them over.
+// (rotation 1, MADCTL MY on the ILI9341); Settings > Screen (or 'config flip 1')
+// turns them over.
 // The touch test ('touchtest') still draws landscape with lcd.c's own text.
 #define UI_ROT_PORTRAIT       1
 #define UI_ROT_PORTRAIT_FLIP  3
+
+// The simulator builds screens.c with its own copies of these (sim_env.h)
+_Static_assert(VNA_MODE_FLIP_DISPLAY == 2 && VNA_MODE_JOG_REVERSE == 5, "update tools/sim/sim_env.h");
 
 static void ui_set_portrait(void) {
   lcd_bulk_finish();
@@ -316,29 +321,17 @@ bool ui_touch_cal_exec(void) {
 }
 
 void ui_touch_position(int *x, int *y) {
-  int tx, ty;
-  tx = (LCD_WIDTH - 1 - 2 * CALIBRATION_OFFSET)*(last_touch_x - config._touch_cal[0]) / (config._touch_cal[2] - config._touch_cal[0]) + CALIBRATION_OFFSET;
-  if (tx<0) tx = 0; else if (tx>=LCD_WIDTH ) tx = LCD_WIDTH -1;
-  ty = (LCD_HEIGHT- 1 - 2 * CALIBRATION_OFFSET)*(last_touch_y - config._touch_cal[1]) / (config._touch_cal[3] - config._touch_cal[1]) + CALIBRATION_OFFSET;
-  if (ty<0) ty = 0; else if (ty>=LCD_HEIGHT) ty = LCD_HEIGHT-1;
-#ifdef __FLIP_DISPLAY__
-  if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) {
-    tx = LCD_WIDTH - 1 - tx;
-    ty = LCD_HEIGHT - 1 - ty;
-  }
-#endif
-  *x = tx;
-  *y = ty;
+  touch_map_landscape(last_touch_x, last_touch_y, config._touch_cal, VNA_MODE(VNA_MODE_FLIP_DISPLAY),
+                      LCD_WIDTH, LCD_HEIGHT, CALIBRATION_OFFSET, x, y);
 }
 
 // Portrait (ports on top) from the landscape position: the LCD turned a
-// quarter turn (rotation 1). ui_touch_position() already mirrors it for
-// 'config flip 1', which turns the portrait screen over (rotation 3).
+// quarter turn (rotation 1). ui_touch_position() already mirrors it for a
+// flipped screen (rotation 3).
 void ui_touch_portrait(int *x, int *y) {
   int lx, ly;
   ui_touch_position(&lx, &ly);
-  *x = LCD_HEIGHT - 1 - ly;
-  *y = lx;
+  touch_map_portrait(lx, ly, LCD_HEIGHT, x, y);
 }
 
 void ui_touch_draw_test(void) {
@@ -380,8 +373,9 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
   // Custom processing after apply
   switch(idx) {
 #ifdef __FLIP_DISPLAY__
+    // No rotation here: this runs in the shell's thread and could change it
+    // in the middle of a frame. ui_draw() sets it from the flag.
     case VNA_MODE_FLIP_DISPLAY:
-      lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
       request_to_redraw(REDRAW_ALL);
     break;
 #endif

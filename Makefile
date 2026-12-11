@@ -256,6 +256,8 @@ test:
 	build/host/cal_store_test
 	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/cal_check_test tools/sim/cal_check_test.c cal_check.c -lm
 	build/host/cal_check_test
+	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -I. -o build/host/touch_map_test tools/sim/touch_map_test.c
+	build/host/touch_map_test
 
 # PC simulator: Dipper's screens drawn through dt_gfx, saved as build/sim/*.png
 sim:

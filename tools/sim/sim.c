@@ -546,25 +546,28 @@ int main(int argc, char **argv) {
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);
   shot("86-settings-night-red");
   ev(UI_EV_TAP, 0, 0, 120, 50);                       // Theme: back to Dark
-  ev(UI_EV_TAP, 0, 0, 120, 100);                      // Impedance: 75 ohm
-  ev(UI_EV_TAP, 0, 0, 120, 175);                      // Generator chip: its page
+  ev(UI_EV_TAP, 0, 0, 120, 86);                       // Impedance: 75 ohm
+  ev(UI_EV_TAP, 0, 0, 120, 158);                      // Generator chip: its page
   shot("87a-chip-from-settings");
   ev(UI_EV_TAP, 0, 0, 120, 170);                      // MS5351: saved, back to Settings
-  ev(UI_EV_TAP, 0, 0, 120, 200);                      // Jog: Up = next
+  ev(UI_EV_TAP, 0, 0, 120, 194);                      // Jog: Up = next
+  ev(UI_EV_TAP, 0, 0, 120, 230);                      // Screen: Flipped
+  if (!VNA_MODE(VNA_MODE_FLIP_DISPLAY)) { printf("  FAIL screen not flipped\n"); fails++; }
   shot("87-settings-changed");
-  ev(UI_EV_TAP, 0, 0, 120, 250);                      // Touch calibration
+  ev(UI_EV_TAP, 0, 0, 120, 266);                      // Touch calibration
   if (touch_cals != 1) { printf("  FAIL touch calibration did not run\n"); fails++; }
-  ev(UI_EV_TAP, 0, 0, 120, 300);                      // About
+  ev(UI_EV_TAP, 0, 0, 120, 302);                      // About
   shot("88-about");
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_HOLD, 0, 0, 0, 0); band_again();
   sweep_antenna(14.12e6, 75, 20);                     // a 75 ohm antenna, at 75 ohm
   shot("89-main-75-ohm");
-  if (config_saves != 7) { printf("  FAIL %d config saves, not 7\n", config_saves); fails++; }
+  if (config_saves != 8) { printf("  FAIL %d config saves, not 8\n", config_saves); fails++; }
   config._ui_flags = 0;
+  config._vna_mode &= ~(1 << VNA_MODE_FLIP_DISPLAY);
 
   // SWR screen: Compact, the readout and a taller chart, no details
   ev(UI_EV_HOLD, 0, 0, 0, 0); ev(UI_EV_STEP, -1, 2, 0, 0); ev(UI_EV_PUSH, 0, 0, 0, 0);   // Settings
-  ev(UI_EV_TAP, 0, 0, 120, 134);                      // SWR screen: Compact
+  ev(UI_EV_TAP, 0, 0, 120, 122);                      // SWR screen: Compact
   shot("89a-settings-compact");
   if (!(config._ui_flags & 8)) { printf("  FAIL SWR screen not Compact\n"); fails++; }
   ev(UI_EV_HOLD, 0, 0, 0, 0); band_again(); sweep_antenna(14.12e6, 44, 20);
